@@ -24,9 +24,12 @@ export const TopHud: React.FC = () => {
   const collectCoins = useGameStore((s) => s.collectCoins);
   const openModal = useGameStore((s) => s.openModal);
   const logout = useGameStore((s) => s.logout);
+  const rushHourEndsAtMs = useGameStore((s) => s.rushHourEndsAtMs);
+  const tickMs = useGameStore((s) => s.tickMs);
 
   if (!player || !computed) return null;
 
+  const isRushActive = Boolean(rushHourEndsAtMs && rushHourEndsAtMs > tickMs);
   const gov = GOVERNORATES_MAP[player.governorate];
   const registerPct =
     computed.registerCap > 0
@@ -70,6 +73,11 @@ export const TopHud: React.FC = () => {
                   {gov?.nameAr ?? player.governorate}
                 </span>
                 <span className="text-amber-300">+{formatCompactNumber(computed.coinsPerMin)}/د</span>
+                {isRushActive && (
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-fuchsia-500/25 border border-fuchsia-400/60 px-1.5 py-0.2 text-[9px] font-black text-fuchsia-200 animate-pulse">
+                    ⚡ ذروة
+                  </span>
+                )}
               </div>
             </div>
           </div>

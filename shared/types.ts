@@ -434,6 +434,43 @@ export interface ResolveEventResponse {
   state: GameStatePayload;
 }
 
+export type CustomerOrderType = 'tea' | 'shisha' | 'gaming' | 'router' | 'vip_snack';
+
+export interface ServeOrderRequest {
+  orderType: CustomerOrderType;
+  /** Current client combo streak (server-clamped to 1..10) */
+  combo: number;
+}
+
+export interface ServeOrderResponse {
+  ok: true;
+  orderType: CustomerOrderType;
+  rewardCoins: number;
+  rewardXp: number;
+  rewardGems: number;
+  combo: number;
+  rushHourActive: boolean;
+  messageAr: string;
+  state: GameStatePayload;
+}
+
+export interface HypeBoostRequest {
+  /** Optional trigger source label (e.g. 'rush_hour') */
+  source?: string;
+}
+
+export interface HypeBoostResponse {
+  ok: true;
+  rewardCoins: number;
+  rewardXp: number;
+  durationSec: number;
+  cooldownSec: number;
+  endsAt: string;
+  cooldownEndsAt: string;
+  messageAr: string;
+  state: GameStatePayload;
+}
+
 // -----------------------------------------------------------------------------
 // 9. PvP & Leaderboard API Contracts
 //    GET  /api/pvp/targets
@@ -469,6 +506,10 @@ export interface PvpTargetsResponse {
 export interface PvpRaidRequest {
   targetPlayerId: string;
   strategy?: PvpRaidStrategy;
+  /** Optional tactical bonus from interactive 3-round showdown (server-clamped to -0.12 .. +0.18) */
+  tacticalBonus?: number;
+  /** Optional 3 round tactics chosen by the player */
+  tactics?: string[];
 }
 
 export interface PvpRaidResponse {
@@ -480,6 +521,10 @@ export interface PvpRaidResponse {
   lootCoins: number;
   trophiesDelta: number;
   summaryAr: string;
+  /** Actual tactical bonus applied server-side (-0.12 .. +0.18) */
+  tacticalBonusApplied?: number;
+  /** Sanitized round tactics applied during the showdown */
+  tacticsApplied?: string[];
   state: GameStatePayload;
 }
 

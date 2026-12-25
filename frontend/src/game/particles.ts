@@ -43,8 +43,8 @@ interface FloatingLabel {
   lifetime: number;
 }
 
-const POOL_SIZE = 160;
-const LABEL_POOL_SIZE = 16;
+const POOL_SIZE = 200;
+const LABEL_POOL_SIZE = 24;
 
 const RGB_NEON_COLORS = [0x06b6d4, 0xa855f7, 0xec4899, 0x22d3ee, 0x3b82f6];
 const CONFETTI_COLORS = [0x22c55e, 0xfacc15, 0xffffff, 0x10b981, 0xf59e0b];
@@ -93,12 +93,13 @@ export class ParticleSystem {
     for (let i = 0; i < LABEL_POOL_SIZE; i++) {
       const text = new Text({
         text: '',
+        resolution: 2,
         style: {
           fontFamily: 'Cairo, Tajawal, system-ui, sans-serif',
-          fontSize: 15,
+          fontSize: 16,
           fontWeight: '800',
           fill: 0xfde047,
-          stroke: { color: 0x1c1917, width: 3.5 },
+          stroke: { color: 0x1c1917, width: 4 },
         },
       });
       text.anchor.set(0.5);
@@ -329,6 +330,64 @@ export class ParticleSystem {
         },
       );
     }
+  }
+
+  /**
+   * Celebratory coin + spark + XP/combo burst when serving a customer order on the map.
+   */
+  public spawnOrderServeBurst(
+    x: number,
+    y: number,
+    combo: number,
+    accentColor = 0xfacc15,
+  ): void {
+    const coinCount = Math.min(16, 8 + combo * 2);
+    for (let i = 0; i < coinCount; i++) {
+      const angle = -Math.PI * 0.5 + (Math.random() - 0.5) * 1.5;
+      const speed = 75 + Math.random() * 90;
+      this.spawnParticle(
+        'coin',
+        x + (Math.random() - 0.5) * 16,
+        y - 12 + (Math.random() - 0.5) * 8,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 35,
+        0.72 + Math.random() * 0.3,
+        {
+          radius: 5.5,
+          gravity: 270,
+          startScale: 0.95,
+          endScale: 0.5,
+          baseAlpha: 1,
+          spinSpeed: (Math.random() - 0.5) * 12,
+        },
+      );
+    }
+
+    const sparkCount = Math.min(14, 6 + combo * 2);
+    for (let i = 0; i < sparkCount; i++) {
+      const angle = (Math.PI * 2 * i) / sparkCount + (Math.random() - 0.5) * 0.3;
+      const speed = 55 + Math.random() * 75;
+      this.spawnParticle(
+        'spark',
+        x,
+        y - 26,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 18,
+        0.48 + Math.random() * 0.25,
+        {
+          color: i % 2 === 0 ? accentColor : 0xfef08a,
+          radius: 6,
+          gravity: 90,
+          startScale: 1.05,
+          endScale: 0.25,
+          baseAlpha: 1,
+          spinSpeed: 9,
+        },
+      );
+    }
+
+    const comboTag = combo > 1 ? ` 🔥x${combo}` : '';
+    this.spawnFloatingText(x, y - 42, `🪙 +XP خدمة سريعة!${comboTag}`, 0xfde047);
   }
 
   /**

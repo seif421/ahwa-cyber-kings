@@ -1,8 +1,8 @@
 // =============================================================================
-// Lightweight A* Pathfinder for the 16x16 Egyptian Ahwa & Cyber Café Grid
+// Lightweight A* Pathfinder for the Egyptian Ahwa & Cyber Café Grid
 // =============================================================================
 
-import { STATIONS_CONFIG } from '@shared/gameConfig';
+import { AHWA_ZONE_MAX_X, STATIONS_CONFIG } from '@shared/gameConfig';
 import type { GridBounds, PlacedStation } from '@shared/types';
 import { MAP_SIZE, type GridPoint } from './isoMath';
 
@@ -169,9 +169,9 @@ export function pickRandomWalkableTile(
       fallback.push({ gx: x, gy: y });
       if (!preferZone || preferZone === 'hq') {
         candidates.push({ gx: x, gy: y });
-      } else if (preferZone === 'ahwa' && x <= 7) {
+      } else if (preferZone === 'ahwa' && x <= AHWA_ZONE_MAX_X) {
         candidates.push({ gx: x, gy: y });
-      } else if (preferZone === 'cyber' && x >= 8) {
+      } else if (preferZone === 'cyber' && x > AHWA_ZONE_MAX_X) {
         candidates.push({ gx: x, gy: y });
       }
     }
@@ -207,7 +207,7 @@ export function pickEntranceTile(nav: NavigationGrid): GridPoint {
 }
 
 /**
- * Fast A* search on the 16x16 grid with octile heuristic and corner-cutting prevention.
+ * Fast A* search on the isometric grid with octile heuristic and corner-cutting prevention.
  * Returns tile coordinates from next step through goal (excluding start tile).
  */
 export function findPath(
@@ -254,7 +254,7 @@ export function findPath(
   inOpen[startIdx] = 1;
 
   let iterations = 0;
-  const MAX_ITERATIONS = 320;
+  const MAX_ITERATIONS = 640;
 
   while (openList.length > 0 && iterations < MAX_ITERATIONS) {
     iterations += 1;

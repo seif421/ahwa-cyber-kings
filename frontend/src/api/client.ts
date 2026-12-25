@@ -12,6 +12,8 @@ import type {
   FinishUpgradeRequest,
   FinishUpgradeResponse,
   GameSyncResponse,
+  HypeBoostRequest,
+  HypeBoostResponse,
   LeaderboardResponse,
   MoveStationRequest,
   MoveStationResponse,
@@ -23,6 +25,8 @@ import type {
   RequestOtpResponse,
   ResolveEventRequest,
   ResolveEventResponse,
+  ServeOrderRequest,
+  ServeOrderResponse,
   SubmitPaymentRequest,
   SubmitPaymentResponse,
   UpgradeStationRequest,
@@ -301,6 +305,20 @@ export const apiClient = {
 
   resolveEvent(body: ResolveEventRequest): Promise<ResolveEventResponse> {
     return apiRequest<ResolveEventResponse>('/api/game/event-resolve', {
+      method: 'POST',
+      body,
+    });
+  },
+
+  serveOrder(body: ServeOrderRequest): Promise<ServeOrderResponse> {
+    return apiRequest<ServeOrderResponse>('/api/game/serve-order', {
+      method: 'POST',
+      body,
+    });
+  },
+
+  triggerHypeBoost(body: HypeBoostRequest = {}): Promise<HypeBoostResponse> {
+    return apiRequest<HypeBoostResponse>('/api/game/hype-boost', {
       method: 'POST',
       body,
     });

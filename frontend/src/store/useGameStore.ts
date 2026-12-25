@@ -8,10 +8,15 @@ import {
 import type {
   ActiveGameEvent,
   ComputedEmpireStats,
+  CustomerOrderType,
   GameStatePayload,
+  HypeBoostResponse,
   PlacedStation,
   PlayerProfile,
+  PvpRaidRequest,
+  PvpRaidResponse,
   ResolveEventAction,
+  ServeOrderResponse,
   StationType,
 } from '@shared/types';
 import {
@@ -63,6 +68,14 @@ interface GameStoreState {
   activeEvent: ActiveGameEvent | null;
   tickMs: number;
 
+  // Active Interactive Gameplay (Customer Orders + Rush Hour)
+  orderCombo: number;
+  ordersServedSession: number;
+  lastOrderServedAtMs: number;
+  isServingOrder: boolean;
+  rushHourEndsAtMs: number | null;
+  rushHourCooldownEndsAtMs: number | null;
+
   // UI & Interaction Modes
   placementMode: { stationType: StationType } | null;
   moveMode: { stationId: string } | null;
@@ -91,6 +104,13 @@ interface GameStoreState {
     opts?: { useGems?: boolean; useInstantToken?: boolean },
   ) => Promise<void>;
   resolveActiveEvent: (action?: ResolveEventAction) => Promise<void>;
+  serveCustomerOrder: (
+    orderType: CustomerOrderType,
+    comboOverride?: number,
+  ) => Promise<ServeOrderResponse | null>;
+  triggerHypeBoost: () => Promise<HypeBoostResponse | null>;
+  activateRushHour: () => Promise<HypeBoostResponse | null>;
+  launchPvpRaid: (req: PvpRaidRequest) => Promise<PvpRaidResponse>;
 
   selectStation: (station: PlacedStation | null) => void;
   openModal: (modal: ActiveModalType) => void;
@@ -102,6 +122,7 @@ interface GameStoreState {
   setDeferredInstallPrompt: (evt: BeforeInstallPromptEvent | null) => void;
 }
 
+const COMBO_DECAY_MS = 15_000;
 let lastAutoCompleteSyncMs = 0;
 
 function extractErrorAr(err: unknown, fallback: string): string {
@@ -126,6 +147,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   serverTimeOffsetMs: 0,
   activeEvent: null,
   tickMs: Date.now(),
+
+  orderCombo: 0,
+  ordersServedSession: 0,
+  lastOrderServedAtMs: 0,
+  isServingOrder: false,
+  rushHourEndsAtMs: null,
+  rushHourCooldownEndsAtMs: null,
 
   placementMode: null,
   moveMode: null,
@@ -193,6 +221,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       serverPendingCoins: 0,
       pendingCoins: 0,
       activeEvent: null,
+      orderCombo: 0,
+      ordersServedSession: 0,
+      lastOrderServedAtMs: 0,
+      isServingOrder: false,
+      rushHourEndsAtMs: null,
+      rushHourCooldownEndsAtMs: null,
       placementMode: null,
       moveMode: null,
       selectedStationId: null,
@@ -254,9 +288,25 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       }
     }
 
+    const nextCombo =
+      state.orderCombo > 0 && nowMs - state.lastOrderServedAtMs > COMBO_DECAY_MS
+        ? 0
+        : state.orderCombo;
+    const nextRushEnds =
+      state.rushHourEndsAtMs !== null && nowMs >= state.rushHourEndsAtMs
+        ? null
+        : state.rushHourEndsAtMs;
+    const nextRushCooldown =
+      state.rushHourCooldownEndsAtMs !== null && nowMs >= state.rushHourCooldownEndsAtMs
+        ? null
+        : state.rushHourCooldownEndsAtMs;
+
     set({
       pendingCoins: nextPending,
       activeEvent: nextActiveEvent,
+      orderCombo: nextCombo,
+      rushHourEndsAtMs: nextRushEnds,
+      rushHourCooldownEndsAtMs: nextRushCooldown,
       tickMs: nowMs,
     });
 
@@ -473,6 +523,91 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       get().pushToast(`${res.messageAr || 'عاش يا معلم!'}${suffix}`, 'reward');
     } catch (err) {
       get().pushToast(extractErrorAr(err, 'تعذر إنهاء الحدث المباشر'), 'error');
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  async serveCustomerOrder(orderType, comboOverride) {
+    const state = get();
+    if (state.isServingOrder) return null;
+
+    const nowMs = Date.now();
+    const isContinuingStreak =
+      state.orderCombo > 0 && nowMs - state.lastOrderServedAtMs <= COMBO_DECAY_MS;
+    const computedCombo = isContinuingStreak ? Math.min(10, state.orderCombo + 1) : 1;
+    const nextCombo =
+      typeof comboOverride === 'number' && Number.isFinite(comboOverride)
+        ? Math.max(1, Math.min(10, Math.floor(comboOverride)))
+        : computedCombo;
+
+    set({ isServingOrder: true });
+    try {
+      const res = await apiClient.serveOrder({ orderType, combo: nextCombo });
+      get().applyGameState(res.state);
+      set((prev) => ({
+        orderCombo: res.combo,
+        ordersServedSession: prev.ordersServedSession + 1,
+        lastOrderServedAtMs: Date.now(),
+      }));
+      const gemPart = res.rewardGems > 0 ? ` • +${res.rewardGems} 💎` : '';
+      get().pushToast(
+        `${res.messageAr || `+${res.rewardCoins} جنيه`}${res.messageAr ? '' : gemPart}`,
+        'reward',
+      );
+      return res;
+    } catch (err) {
+      if (err instanceof ApiClientError && err.code === 'SERVE_RATE_LIMITED') {
+        get().pushToast(err.messageAr, 'info');
+      } else {
+        get().pushToast(extractErrorAr(err, 'تعذر تنفيذ طلب الزبون'), 'error');
+      }
+      return null;
+    } finally {
+      set({ isServingOrder: false });
+    }
+  },
+
+  async triggerHypeBoost() {
+    return get().activateRushHour();
+  },
+
+  async activateRushHour() {
+    const { busyAction, rushHourCooldownEndsAtMs } = get();
+    if (busyAction === 'hype-boost') return null;
+
+    const nowMs = Date.now();
+    if (rushHourCooldownEndsAtMs && rushHourCooldownEndsAtMs > nowMs) {
+      const secs = Math.max(1, Math.ceil((rushHourCooldownEndsAtMs - nowMs) / 1000));
+      get().pushToast(`ساعة الذروة جاهزة بعد ${secs} ثانية ⏳`, 'info');
+      return null;
+    }
+
+    set({ busyAction: 'hype-boost' });
+    try {
+      const res = await apiClient.triggerHypeBoost({ source: 'rush_hour' });
+      get().applyGameState(res.state);
+      const localNow = Date.now();
+      set({
+        rushHourEndsAtMs: localNow + res.durationSec * 1000,
+        rushHourCooldownEndsAtMs: localNow + res.cooldownSec * 1000,
+      });
+      get().pushToast(res.messageAr, 'reward');
+      return res;
+    } catch (err) {
+      get().pushToast(extractErrorAr(err, 'تعذر تشغيل ساعة الذروة'), 'error');
+      return null;
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  async launchPvpRaid(req) {
+    set({ busyAction: 'pvp-raid' });
+    try {
+      const res = await apiClient.launchPvpRaid(req);
+      get().applyGameState(res.state);
+      return res;
     } finally {
       set({ busyAction: null });
     }

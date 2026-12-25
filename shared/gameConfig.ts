@@ -31,8 +31,8 @@ export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 /** Arabic or Latin letters, numbers, underscores, spaces (3–24 chars) */
 export const USERNAME_REGEX = /^[\p{L}\p{N}_\- ]{3,24}$/u;
 
-export const GRID_SIZE = 16;
-export const AHWA_ZONE_MAX_X = 7; // x: 0..7 is Ahwa Zone, x: 8..15 is Cyber Zone
+export const GRID_SIZE = 24;
+export const AHWA_ZONE_MAX_X = 11; // x: 0..11 is Ahwa Zone, x: 12..23 is Cyber Zone
 
 export const STARTING_RESOURCES = {
   coins: 650,
@@ -215,7 +215,7 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
         esportsPower: 10,
         customerCapBonus: 6,
         registerCapBonus: 1500,
-        unlockedGridSpan: 8,
+        unlockedGridSpan: 16,
       },
       {
         level: 2,
@@ -226,7 +226,7 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
         esportsPower: 25,
         customerCapBonus: 10,
         registerCapBonus: 4000,
-        unlockedGridSpan: 10,
+        unlockedGridSpan: 18,
       },
       {
         level: 3,
@@ -237,7 +237,7 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
         esportsPower: 55,
         customerCapBonus: 15,
         registerCapBonus: 10000,
-        unlockedGridSpan: 12,
+        unlockedGridSpan: 20,
       },
       {
         level: 4,
@@ -248,7 +248,7 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
         esportsPower: 110,
         customerCapBonus: 22,
         registerCapBonus: 24000,
-        unlockedGridSpan: 14,
+        unlockedGridSpan: 22,
       },
       {
         level: 5,
@@ -259,7 +259,7 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
         esportsPower: 200,
         customerCapBonus: 32,
         registerCapBonus: 60000,
-        unlockedGridSpan: 16,
+        unlockedGridSpan: 24,
       },
     ],
   },
@@ -422,10 +422,10 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
 export const STATION_LIST: StationConfig[] = Object.values(STATIONS_CONFIG);
 
 export const STARTER_STATIONS: Array<{ type: StationType; x: number; y: number; level: StationLevel }> = [
-  { type: 'cafe_hq', x: 7, y: 4, level: 1 },
-  { type: 'tea_bar', x: 5, y: 6, level: 1 },
-  { type: 'domino_table', x: 4, y: 8, level: 1 },
-  { type: 'gaming_pc', x: 9, y: 6, level: 1 },
+  { type: 'cafe_hq', x: 11, y: 9, level: 1 },
+  { type: 'tea_bar', x: 7, y: 11, level: 1 },
+  { type: 'domino_table', x: 6, y: 13, level: 1 },
+  { type: 'gaming_pc', x: 14, y: 11, level: 1 },
 ];
 
 // -----------------------------------------------------------------------------
@@ -765,7 +765,7 @@ export function computeEmpireStats(
   let esportsPower = 0;
   let maxCustomers = 0;
   let registerCap = 1000;
-  let unlockedGridSpan = 8;
+  let unlockedGridSpan = 16;
   let powerCutShieldPct = 0;
   let activeBuildersUsed = 0;
 
@@ -786,7 +786,7 @@ export function computeEmpireStats(
       hqLevel = st.level;
       hqCoinsPerMin += lvlCfg.coinsPerMin;
       registerCap = lvlCfg.registerCapBonus ?? 1500;
-      unlockedGridSpan = lvlCfg.unlockedGridSpan ?? 8;
+      unlockedGridSpan = lvlCfg.unlockedGridSpan ?? 16;
     } else if (cfg.zone === 'ahwa') {
       ahwaCoinsPerMin += lvlCfg.coinsPerMin;
     } else {

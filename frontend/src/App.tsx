@@ -1,5 +1,9 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { subscribeNetworkStatus, subscribeUnauthorized } from './api/client';
+import {
+  ActiveGameplayHud,
+  type ServedOrderFeedback,
+} from './components/ActiveGameplayHud';
 import { AdminModal } from './components/AdminModal';
 import { AuthScreen } from './components/AuthScreen';
 import { BottomDock } from './components/BottomDock';
@@ -16,7 +20,11 @@ import { SpriteImage } from './components/SpriteImage';
 import { StationInspector } from './components/StationInspector';
 import { ToastStack } from './components/ToastStack';
 import { TopHud } from './components/TopHud';
-import { AhwaCyberCanvas, type ActiveLiveEvent } from './game/AhwaCyberCanvas';
+import {
+  AhwaCyberCanvas,
+  type ActiveLiveEvent,
+  type ServedCustomerOrderPayload,
+} from './game/AhwaCyberCanvas';
 import { useGameStore, type BeforeInstallPromptEvent } from './store/useGameStore';
 
 export const App: React.FC = () => {
@@ -29,6 +37,8 @@ export const App: React.FC = () => {
   const moveMode = useGameStore((s) => s.moveMode);
   const activeEvent = useGameStore((s) => s.activeEvent);
   const selectedStationId = useGameStore((s) => s.selectedStationId);
+  const rushHourEndsAtMs = useGameStore((s) => s.rushHourEndsAtMs);
+  const tickMs = useGameStore((s) => s.tickMs);
 
   const syncWithServer = useGameStore((s) => s.syncWithServer);
   const tickLiveState = useGameStore((s) => s.tickLiveState);
@@ -37,9 +47,32 @@ export const App: React.FC = () => {
   const confirmMoveTo = useGameStore((s) => s.confirmMoveTo);
   const collectCoins = useGameStore((s) => s.collectCoins);
   const resolveActiveEvent = useGameStore((s) => s.resolveActiveEvent);
+  const serveCustomerOrder = useGameStore((s) => s.serveCustomerOrder);
   const setOnlineStatus = useGameStore((s) => s.setOnlineStatus);
   const logout = useGameStore((s) => s.logout);
   const setDeferredInstallPrompt = useGameStore((s) => s.setDeferredInstallPrompt);
+
+  const [lastServedFeedback, setLastServedFeedback] = useState<ServedOrderFeedback | null>(null);
+
+  const rushModeActive = Boolean(rushHourEndsAtMs && rushHourEndsAtMs > tickMs);
+
+  const handleServeCustomerOrder = useCallback(
+    (order: ServedCustomerOrderPayload) => {
+      void serveCustomerOrder(order.orderType, order.combo).then((res) => {
+        if (!res) return;
+        setLastServedFeedback({
+          id: Date.now(),
+          orderType: res.orderType,
+          rewardCoins: res.rewardCoins,
+          rewardXp: res.rewardXp,
+          rewardGems: res.rewardGems,
+          combo: res.combo,
+          rushHourActive: res.rushHourActive,
+        });
+      });
+    },
+    [serveCustomerOrder],
+  );
 
   // Wire global online/offline listeners, API network/auth subscriptions, and PWA install prompt
   useEffect(() => {
@@ -168,6 +201,7 @@ export const App: React.FC = () => {
               moveMode={moveMode}
               activeEvent={canvasActiveEvent}
               selectedStationId={selectedStationId}
+              rushModeActive={rushModeActive}
               onSelectStation={(st) => selectStation(st)}
               onPlaceAt={(gridX, gridY) => void confirmPlaceAt(gridX, gridY)}
               onMoveTo={(stationId, gridX, gridY) =>
@@ -175,12 +209,14 @@ export const App: React.FC = () => {
               }
               onCollectCoins={() => void collectCoins()}
               onResolveEvent={() => void resolveActiveEvent()}
+              onServeCustomerOrder={handleServeCustomerOrder}
             />
           </div>
 
           {/* HUD Overlays */}
           <TopHud />
           <LiveEventBanner />
+          <ActiveGameplayHud lastServedFeedback={lastServedFeedback} />
           <PlacementBanner />
           <StationInspector />
           <BottomDock />

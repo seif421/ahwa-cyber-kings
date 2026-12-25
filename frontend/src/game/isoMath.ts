@@ -98,7 +98,7 @@ export function getStationDepth(x: number, y: number, w: number, h: number): num
 }
 
 /**
- * Check whether an integer tile (gx, gy) lies inside the 16x16 map.
+ * Check whether an integer tile (gx, gy) lies inside the isometric map.
  */
 export function isInsideMap(gx: number, gy: number): boolean {
   return gx >= 0 && gx < MAP_SIZE && gy >= 0 && gy < MAP_SIZE;

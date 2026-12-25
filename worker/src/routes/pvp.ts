@@ -168,6 +168,20 @@ pvpRoutes.post('/raid', async (c) => {
       ? body.strategy
       : 'balanced';
 
+  const rawTacticalBonus =
+    typeof body.tacticalBonus === 'number' && Number.isFinite(body.tacticalBonus)
+      ? body.tacticalBonus
+      : 0;
+  const tacticalBonusApplied = Math.max(-0.12, Math.min(0.18, Number(rawTacticalBonus.toFixed(4))));
+
+  const tacticsApplied: string[] = Array.isArray(body.tactics)
+    ? body.tactics
+        .filter((t): t is string => typeof t === 'string')
+        .map((t) => t.trim().slice(0, 40))
+        .filter((t) => t.length > 0)
+        .slice(0, 3)
+    : [];
+
   if (!targetPlayerId) {
     return c.json(
       { ok: false as const, error: 'targetPlayerId is required', code: 'MISSING_TARGET', messageAr: 'اختر منافساً أولاً.' },
@@ -251,23 +265,25 @@ pvpRoutes.post('/raid', async (c) => {
     'balanced',
   );
 
+  const tacticalMult = 1 + tacticalBonusApplied;
+
   // Round 1: Esports PC & PS5 Showdown
-  const r1Atk = Math.round((attackerCtx.computed.esportsPower + 20) * randomFactor(0.9, 1.12));
+  const r1Atk = Math.round((attackerCtx.computed.esportsPower + 20) * tacticalMult * randomFactor(0.9, 1.12));
   const r1Def = Math.round((defenderCtx.computed.esportsPower + 20) * randomFactor(0.9, 1.12));
   const r1Won = r1Atk >= r1Def;
 
   // Round 2: Ahwa Vibe & Shisha Crowd Buff
-  const r2Atk = Math.round((attackerCtx.computed.vibe + 15) * randomFactor(0.9, 1.12));
+  const r2Atk = Math.round((attackerCtx.computed.vibe + 15) * tacticalMult * randomFactor(0.9, 1.12));
   const r2Def = Math.round((defenderCtx.computed.vibe + 15) * randomFactor(0.9, 1.12));
   const r2Won = r2Atk >= r2Def;
 
   // Round 3: Final Clutch (Combined Power + Strategy + Fair RNG)
-  const r3Atk = Math.round(atkBase * randomFactor(0.92, 1.10));
+  const r3Atk = Math.round(atkBase * tacticalMult * randomFactor(0.92, 1.10));
   const r3Def = Math.round(defBase * randomFactor(0.92, 1.10));
   const r3Won = r3Atk >= r3Def;
 
   const roundsWon = (r1Won ? 1 : 0) + (r2Won ? 1 : 0) + (r3Won ? 1 : 0);
-  const attackerPower = Math.round(atkBase * randomFactor(0.95, 1.05));
+  const attackerPower = Math.round(atkBase * tacticalMult * randomFactor(0.95, 1.05));
   const defenderPower = Math.round(defBase * randomFactor(0.95, 1.05));
   const won = roundsWon >= 2;
 
@@ -317,8 +333,15 @@ pvpRoutes.post('/raid', async (c) => {
         ? 'سحر القهوة والمزاج (Ahwa Charm)'
         : 'خطة متوازنة';
 
+  const tacticalPct = Math.round(tacticalBonusApplied * 100);
+  const tacticalSummaryLine =
+    tacticalPct !== 0
+      ? `🎯 تأثير قراراتك التكتيكية: ${tacticalPct > 0 ? `+${tacticalPct}%` : `${tacticalPct}%`} قوة إضافية في الجولات`
+      : null;
+
   const summaryLines = [
     `⚔️ خطة التحدي: ${strategyLabelAr} ضد "${defName}"`,
+    ...(tacticalSummaryLine ? [tacticalSummaryLine] : []),
     `🖥️ الجولة 1 (تحدي الأجهزة والفريمات): ${r1Won ? 'فوز فريقك!' : `تقدم ${defName}`} (${r1Atk} مقابل ${r1Def})`,
     `☕ الجولة 2 (مزاج القهوة والجمهور): ${r2Won ? 'جمهورك ولّع المكان!' : `تفوق ${defName}`} (${r2Atk} مقابل ${r2Def})`,
     `🏆 الجولة 3 (الجولة الحاسمة): ${r3Won ? 'كلتش عالمي لفريقك!' : `حسمها ${defName}`} (${r3Atk} مقابل ${r3Def})`,
@@ -424,6 +447,8 @@ pvpRoutes.post('/raid', async (c) => {
     lootCoins,
     trophiesDelta,
     summaryAr,
+    tacticalBonusApplied,
+    ...(tacticsApplied.length > 0 ? { tacticsApplied } : {}),
     state,
   };
   return c.json(response, 200);

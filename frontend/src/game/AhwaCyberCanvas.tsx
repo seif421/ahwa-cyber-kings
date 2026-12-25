@@ -17,6 +17,7 @@ import {
   isVipActiveAt,
 } from '@shared/gameConfig';
 import type {
+  CustomerOrderType,
   GameEventType,
   GridBounds,
   PlacedStation,
@@ -58,6 +59,13 @@ export interface ActiveLiveEvent {
   resolved?: boolean;
 }
 
+export interface ServedCustomerOrderPayload {
+  orderType: CustomerOrderType;
+  combo: number;
+  worldX: number;
+  worldY: number;
+}
+
 export interface AhwaCyberCanvasProps {
   player: PlayerProfile;
   stations: PlacedStation[];
@@ -66,11 +74,13 @@ export interface AhwaCyberCanvasProps {
   moveMode: { stationId: string } | null;
   activeEvent: ActiveLiveEvent | null;
   selectedStationId?: string | null;
+  rushModeActive?: boolean;
   onSelectStation: (station: PlacedStation | null) => void;
   onPlaceAt: (gridX: number, gridY: number) => void;
   onMoveTo: (stationId: string, gridX: number, gridY: number) => void;
   onCollectCoins: () => void;
   onResolveEvent: () => void;
+  onServeCustomerOrder?: (order: ServedCustomerOrderPayload) => void;
 }
 
 // -----------------------------------------------------------------------------
@@ -102,8 +112,8 @@ interface CalloutHitZone {
   halfH: number;
 }
 
-const MIN_ZOOM = 0.46;
-const MAX_ZOOM = 1.85;
+const MIN_ZOOM = 0.36;
+const MAX_ZOOM = 2.0;
 
 function formatCountdown(seconds: number): string {
   const s = Math.max(0, Math.ceil(seconds));
@@ -241,8 +251,9 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
     const stationNodes = new Map<string, StationNode>();
 
     // Cached dynamic world state
-    let navGrid: NavigationGrid = buildNavigationGrid([], getUnlockedGridBounds(8));
-    let currentBounds: GridBounds = getUnlockedGridBounds(8);
+    const defaultSpan = STATIONS_CONFIG.cafe_hq.levels[0].unlockedGridSpan ?? 16;
+    let navGrid: NavigationGrid = buildNavigationGrid([], getUnlockedGridBounds(defaultSpan));
+    let currentBounds: GridBounds = getUnlockedGridBounds(defaultSpan);
     let lastFloorSignature = '';
     let localSelectedStationId: string | null = propsRef.current.selectedStationId ?? null;
     let ghostTile: GridPoint | null = null;
@@ -254,9 +265,10 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
     const coinBubbleBg = new Graphics();
     const coinBubbleText = new Text({
       text: '',
+      resolution: 2,
       style: {
         fontFamily: 'Cairo, Tajawal, system-ui, sans-serif',
-        fontSize: 12.5,
+        fontSize: 13.5,
         fontWeight: '800',
         fill: 0x451a03,
       },
@@ -273,9 +285,10 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
     const eventBubbleBg = new Graphics();
     const eventBubbleText = new Text({
       text: '',
+      resolution: 2,
       style: {
         fontFamily: 'Cairo, Tajawal, system-ui, sans-serif',
-        fontSize: 12.5,
+        fontSize: 13.5,
         fontWeight: '800',
         fill: 0xffffff,
       },
@@ -307,23 +320,24 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
 
     const centerCameraOnCafe = (width: number, height: number) => {
       const mapCenter = gridToScreen(MAP_SIZE * 0.5, MAP_SIZE * 0.5);
-      // Fit unlocked span comfortably on both narrow mobile screens and wide desktop monitors
+      // Showcase the expanded unlocked café floor cleanly on both desktop and mobile
       const hqStation = propsRef.current.stations.find((s) => s.type === 'cafe_hq');
       const hqLevel = hqStation?.level ?? propsRef.current.player.hqLevel ?? 1;
-      const span = getStationLevelConfig('cafe_hq', hqLevel).unlockedGridSpan ?? 8;
-      const desiredSpanPx = (span + 2.5) * TILE_W;
-      const fitZoom = Math.min(width / desiredSpanPx, (height * 0.85) / (desiredSpanPx * 0.56));
-      camera.zoom = Math.max(0.62, Math.min(1.18, fitZoom));
+      const span = getStationLevelConfig('cafe_hq', hqLevel).unlockedGridSpan ?? 16;
+      const isNarrow = width < 640;
+      const desiredSpanPx = (isNarrow ? Math.min(span, 11.5) : span + 1.2) * TILE_W;
+      const fitZoom = Math.min(width / desiredSpanPx, (height * 0.86) / (desiredSpanPx * 0.54));
+      camera.zoom = Math.max(isNarrow ? 0.56 : 0.68, Math.min(1.12, fitZoom));
       camera.x = width * 0.5 - mapCenter.x * camera.zoom;
-      camera.y = height * 0.52 - mapCenter.y * camera.zoom;
+      camera.y = height * 0.51 - mapCenter.y * camera.zoom;
       camera.initialized = true;
       applyCameraTransform();
     };
 
     const clampCamera = (width: number, height: number) => {
       const mapCenter = gridToScreen(MAP_SIZE * 0.5, MAP_SIZE * 0.5);
-      const maxOffsetX = (MAP_SIZE * HALF_TILE_W + 120) * camera.zoom;
-      const maxOffsetY = (MAP_SIZE * HALF_TILE_H + 140) * camera.zoom;
+      const maxOffsetX = (MAP_SIZE * HALF_TILE_W + 180) * camera.zoom;
+      const maxOffsetY = (MAP_SIZE * HALF_TILE_H + 200) * camera.zoom;
 
       const targetCenterX = width * 0.5 - mapCenter.x * camera.zoom;
       const targetCenterY = height * 0.5 - mapCenter.y * camera.zoom;
@@ -412,7 +426,7 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
             // 256x256 texture contains an isometric diamond (~248x140 opaque); scale canvas so diamond matches TILE_W x TILE_H
             tileSprite.width = (256 / 248) * (TILE_W + 1.5);
             tileSprite.height = (256 / 140) * (TILE_H + 1.2);
-            tileSprite.alpha = unlocked ? 1 : 0.36;
+            tileSprite.alpha = unlocked ? 1 : 0.44;
             floorLayer.addChild(tileSprite);
           } else if (!isAhwa && cyberTex) {
             const tileSprite = new Sprite(cyberTex.texture);
@@ -421,7 +435,7 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
             tileSprite.position.set(center.x, center.y);
             tileSprite.width = (256 / 248) * (TILE_W + 1.5);
             tileSprite.height = (256 / 140) * (TILE_H + 1.2);
-            tileSprite.alpha = unlocked ? 1 : 0.36;
+            tileSprite.alpha = unlocked ? 1 : 0.44;
             floorLayer.addChild(tileSprite);
           } else {
             // Crisp procedural Cairo mosaic (Ahwa) & Neon esports tiles (Cyber)
@@ -444,11 +458,11 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
 
             tileGfx
               .poly(diamond)
-              .fill({ color: fillColor, alpha: unlocked ? 0.98 : 0.38 })
+              .fill({ color: fillColor, alpha: unlocked ? 0.98 : 0.46 })
               .stroke({
                 width: 1,
                 color: strokeColor,
-                alpha: unlocked ? (isAhwa ? 0.32 : neonTheme ? 0.42 : 0.28) : 0.14,
+                alpha: unlocked ? (isAhwa ? 0.32 : neonTheme ? 0.42 : 0.28) : 0.16,
               });
 
             // Subtle Egyptian geometric diamond accent on unlocked Ahwa tiles
@@ -466,7 +480,7 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
           }
 
           if (!unlocked) {
-            lockedOverlayGfx.poly(diamond).fill({ color: 0x050816, alpha: 0.46 });
+            lockedOverlayGfx.poly(diamond).fill({ color: 0x050816, alpha: 0.34 });
           }
         }
       }
@@ -474,7 +488,7 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
       floorLayer.addChild(tileGfx);
       floorLayer.addChild(lockedOverlayGfx);
 
-      // 3. Glowing zone divider strip between Ahwa (x=7) and Cyber (x=8)
+      // 3. Glowing zone divider strip between Ahwa and Cyber
       const dividerGfx = new Graphics();
       const divStart = gridToScreen(AHWA_ZONE_MAX_X + 1, 0);
       const divEnd = gridToScreen(AHWA_ZONE_MAX_X + 1, MAP_SIZE);
@@ -533,13 +547,17 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
 
       floorLayer.addChild(dividerGfx);
 
-      // 7. Zone Arabic Signage Labels along outer top edges
-      const ahwaLabelPos = gridToScreen(3.5, Math.max(0.2, bounds.minY - 0.6));
+      // 7. Zone Arabic Signage Labels centered above each unlocked zone
+      const ahwaCenterX = (bounds.minX + AHWA_ZONE_MAX_X + 1) * 0.5;
+      const cyberCenterX = (AHWA_ZONE_MAX_X + 1 + bounds.maxX + 1) * 0.5;
+      const labelY = Math.max(0.25, bounds.minY - 0.65);
+
+      const ahwaLabelPos = gridToScreen(ahwaCenterX, labelY);
       const ahwaSign = createZonePill('☕ منطقة القهوة', 0xd97706, 0xfffbeb);
       ahwaSign.position.set(ahwaLabelPos.x, ahwaLabelPos.y - 12);
       floorLayer.addChild(ahwaSign);
 
-      const cyberLabelPos = gridToScreen(12.2, Math.max(0.2, bounds.minY - 0.6));
+      const cyberLabelPos = gridToScreen(cyberCenterX, labelY);
       const cyberSign = createZonePill(
         '⚡ منطقة السايبر',
         neonTheme ? 0xc026d3 : 0x0891b2,
@@ -553,20 +571,21 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
       const c = new Container();
       const txt = new Text({
         text: labelText,
+        resolution: 2,
         style: {
           fontFamily: 'Cairo, Tajawal, system-ui, sans-serif',
-          fontSize: 12,
+          fontSize: 13,
           fontWeight: '800',
           fill: textColor,
         },
       });
       txt.anchor.set(0.5);
       const bg = new Graphics();
-      const w = txt.width + 18;
-      const h = 24;
-      bg.roundRect(-w / 2, -h / 2, w, h, 12)
-        .fill({ color: 0x0f172a, alpha: 0.82 })
-        .stroke({ width: 1.8, color: borderColor, alpha: 0.9 });
+      const w = txt.width + 20;
+      const h = 26;
+      bg.roundRect(-w / 2, -h / 2, w, h, 13)
+        .fill({ color: 0x0f172a, alpha: 0.86 })
+        .stroke({ width: 1.8, color: borderColor, alpha: 0.92 });
       c.addChild(bg, txt);
       return c;
     };
@@ -799,7 +818,7 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
 
       const hqStation = stations.find((s) => s.type === 'cafe_hq');
       const hqLevel = hqStation?.level ?? player.hqLevel ?? 1;
-      const unlockedSpan = getStationLevelConfig('cafe_hq', hqLevel).unlockedGridSpan ?? 8;
+      const unlockedSpan = getStationLevelConfig('cafe_hq', hqLevel).unlockedGridSpan ?? 16;
       currentBounds = getUnlockedGridBounds(unlockedSpan);
       navGrid = buildNavigationGrid(stations, currentBounds);
 
@@ -1077,8 +1096,18 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
         eventHitZone = null;
       }
 
+      // Subtle festive amber shimmer during active Rush Hour ("ساعة الذروة")
+      const rushModeActive = Boolean(propsRef.current.rushModeActive);
+      if (rushModeActive && activeEventType !== 'power_cut') {
+        const rushPulse = 0.045 + 0.03 * Math.sin(elapsed * 6);
+        blackoutGfx.rect(0, 0, app.screen.width, app.screen.height).fill({
+          color: 0xf59e0b,
+          alpha: rushPulse,
+        });
+      }
+
       // 5. Update Egyptian Staff/Customer Agents & Object-Pooled Particles
-      characters.update(dt, navGrid, stations, particles, activeEventType);
+      characters.update(dt, navGrid, stations, particles, activeEventType, rushModeActive);
       particles.update(dt, stations, player.neonThemeUnlocked, activeEventType);
     };
 
@@ -1189,6 +1218,13 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
           onCollectCoins();
           return;
         }
+      }
+
+      // 4.5. Interactive Customer Service Orders ("طلبات الزباين") — tap customer or order bubble to serve!
+      const servedOrder = characters.tryServeOrderAt(worldPt.x, worldPt.y, particles);
+      if (servedOrder) {
+        propsRef.current.onServeCustomerOrder?.(servedOrder);
+        return;
       }
 
       // 5. Hit-test placed stations (front-to-back depth order for intuitive sprite tapping!)

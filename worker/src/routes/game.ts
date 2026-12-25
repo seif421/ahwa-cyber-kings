@@ -14,14 +14,19 @@ import type {
   BuildStationResponse,
   CollectCoinsRequest,
   CollectCoinsResponse,
+  CustomerOrderType,
   FinishUpgradeRequest,
   FinishUpgradeResponse,
   GameSyncResponse,
+  HypeBoostRequest,
+  HypeBoostResponse,
   MoveStationRequest,
   MoveStationResponse,
   ResolveEventAction,
   ResolveEventRequest,
   ResolveEventResponse,
+  ServeOrderRequest,
+  ServeOrderResponse,
   StationLevel,
   StationType,
   UpgradeStationRequest,
@@ -37,12 +42,61 @@ import {
 import { requireAuth } from '../middleware/auth.js';
 
 const EVENT_RESOLVE_MIN_GAP_MS = 45_000;
+const SERVE_ORDER_MIN_GAP_MS = 1_500;
+const SERVE_GEM_COOLDOWN_MS = 30_000;
+const HYPE_BOOST_DURATION_SEC = 60;
+const HYPE_BOOST_COOLDOWN_SEC = 180;
+const MAX_TRACKER_ENTRIES = 5_000;
+
 const VALID_RESOLVE_ACTIONS = new Set<ResolveEventAction>([
   'tap_boost',
   'use_generator',
   'serve_rush',
   'claim',
 ]);
+
+const ORDER_CONFIG: Record<
+  CustomerOrderType,
+  { baseCoins: number; labelAr: string; successAr: string }
+> = {
+  tea: {
+    baseCoins: 18,
+    labelAr: 'شاي بالنعناع',
+    successAr: '🍵 كوباية شاي بالنعناع في الخمسينة! الزبون انبسط وسابلك بقشيش',
+  },
+  shisha: {
+    baseCoins: 24,
+    labelAr: 'حجر شيشة تفاحتين',
+    successAr: '💨 حجر الشيشة ولّع والدخان عالي! مزاج الزباين في السما',
+  },
+  gaming: {
+    baseCoins: 28,
+    labelAr: 'شحن ساعة PS5 / جيمنج',
+    successAr: '🎮 جدّدت وقت اللعب على الجهاز بأعلى فريمات! شلة الجيمنج بيشكروك',
+  },
+  router: {
+    baseCoins: 30,
+    labelAr: 'تظبيط البنج والراوتر',
+    successAr: '📡 ظبّطت راوتر الفايبر والبنج نزل 15ms! مفيش لاج النهاردة',
+  },
+  vip_snack: {
+    baseCoins: 36,
+    labelAr: 'ضيافة VIP للستريمر',
+    successAr: '⭐ ضيافة VIP فاخرة! الزبون المميز سابلك بقشيش تقيل',
+  },
+};
+
+const VALID_ORDER_TYPES = new Set<CustomerOrderType>(Object.keys(ORDER_CONFIG) as CustomerOrderType[]);
+
+const lastServeOrderAtByPlayer = new Map<string, number>();
+const lastServeGemAtByPlayer = new Map<string, number>();
+const hypeBoostByPlayer = new Map<string, { endsAt: number; cooldownEndsAt: number }>();
+
+function pruneMapIfNeeded<K, V>(map: Map<K, V>) {
+  if (map.size > MAX_TRACKER_ENTRIES) {
+    map.clear();
+  }
+}
 
 export const gameRoutes = new Hono<AppEnv>();
 gameRoutes.use('*', requireAuth);
@@ -880,6 +934,222 @@ gameRoutes.post('/event-resolve', async (c) => {
     rewardCoins,
     rewardGems,
     messageAr,
+    state,
+  };
+  return c.json(response, 200);
+});
+
+// -----------------------------------------------------------------------------
+// POST /api/game/serve-order
+// Interactive live customer order serving with combo streak & Rush Hour bonus
+// -----------------------------------------------------------------------------
+gameRoutes.post('/serve-order', async (c) => {
+  const playerId = c.get('playerId');
+  let body: Partial<ServeOrderRequest>;
+  try {
+    body = await c.req.json<Partial<ServeOrderRequest>>();
+  } catch {
+    return c.json(
+      { ok: false as const, error: 'Invalid JSON body', code: 'INVALID_JSON', messageAr: 'بيانات الطلب غير صالحة.' },
+      400,
+    );
+  }
+
+  const orderType = body.orderType as CustomerOrderType | undefined;
+  if (!orderType || !VALID_ORDER_TYPES.has(orderType)) {
+    return c.json(
+      {
+        ok: false as const,
+        error: 'Valid orderType (tea | shisha | gaming | router | vip_snack) is required',
+        code: 'INVALID_ORDER_TYPE',
+        messageAr: 'نوع الطلب غير صالح.',
+      },
+      400,
+    );
+  }
+
+  const nowMs = Date.now();
+  const lastServeMs = lastServeOrderAtByPlayer.get(playerId) ?? 0;
+  if (nowMs - lastServeMs < SERVE_ORDER_MIN_GAP_MS) {
+    return c.json(
+      {
+        ok: false as const,
+        error: 'Serving orders too fast; please wait briefly',
+        code: 'SERVE_RATE_LIMITED',
+        messageAr: 'براحة شوية يا معلم! استنى لحظة قبل الطلب الجاي.',
+      },
+      429,
+    );
+  }
+
+  const rawCombo = typeof body.combo === 'number' && Number.isFinite(body.combo) ? Math.floor(body.combo) : 1;
+  const combo = Math.max(1, Math.min(10, rawCombo));
+
+  const synced = await loadAndAutoCompletePlayer(c.env, playerId, { nowMs });
+  if (!synced) {
+    return c.json(
+      { ok: false as const, error: 'Player not found', code: 'PLAYER_NOT_FOUND', messageAr: 'لم يتم العثور على الحساب.' },
+      404,
+    );
+  }
+
+  const cfg = ORDER_CONFIG[orderType];
+  const hqScale = 1 + (synced.computed.hqLevel - 1) * 0.45;
+  const incomeBonus = Math.min(45, Math.floor(synced.computed.coinsPerMin * 0.08));
+  const comboMult = 1 + (combo - 1) * 0.15;
+
+  const hypeState = hypeBoostByPlayer.get(playerId);
+  const rushHourActive = Boolean(hypeState && hypeState.endsAt > nowMs);
+  const rushMult = rushHourActive ? 1.5 : 1;
+
+  const rewardCoins = Math.max(15, Math.round((cfg.baseCoins * hqScale + incomeBonus) * comboMult * rushMult));
+  const rewardXp = 5 + combo * 2;
+
+  // Award +1 gem on every 5th combo (combo 5 or 10), rate-limited to once per 30s to prevent farming
+  let rewardGems = 0;
+  if (combo >= 5 && combo % 5 === 0) {
+    const lastGemMs = lastServeGemAtByPlayer.get(playerId) ?? 0;
+    if (nowMs - lastGemMs >= SERVE_GEM_COOLDOWN_MS) {
+      rewardGems = 1;
+      pruneMapIfNeeded(lastServeGemAtByPlayer);
+      lastServeGemAtByPlayer.set(playerId, nowMs);
+    }
+  }
+
+  const res = await c.env.DB.prepare(
+    `UPDATE players
+     SET coins = coins + ?,
+         gems = gems + ?,
+         xp = xp + ?,
+         state_version = state_version + 1,
+         updated_at = ?
+     WHERE id = ? AND state_version = ?`,
+  )
+    .bind(rewardCoins, rewardGems, rewardXp, nowMs, playerId, synced.playerRow.state_version)
+    .run();
+
+  if ((res.meta.changes ?? 0) !== 1) {
+    return c.json(
+      {
+        ok: false as const,
+        error: 'Concurrent state modification; please retry',
+        code: 'STATE_CONFLICT',
+        messageAr: 'تم تحديث الرصيد في طلب آخر، حاول مرة تانية.',
+      },
+      409,
+    );
+  }
+
+  pruneMapIfNeeded(lastServeOrderAtByPlayer);
+  lastServeOrderAtByPlayer.set(playerId, nowMs);
+
+  const refreshed = await loadAndAutoCompletePlayer(c.env, playerId, { nowMs });
+  if (!refreshed) {
+    return c.json({ ok: false as const, error: 'Player not found', code: 'PLAYER_NOT_FOUND' }, 404);
+  }
+
+  const state = await buildGameStatePayload(c.env, refreshed, { allowSpawnEvent: false });
+  const bonusTag = rewardGems > 0 ? ' • +1 💎 بونص كومبو!' : rushHourActive ? ' • 🔥 ساعة الذروة x1.5!' : '';
+  const messageAr = `${cfg.successAr} (+${rewardCoins} ج، كومبو x${combo}${bonusTag})`;
+
+  const response: ServeOrderResponse = {
+    ok: true,
+    orderType,
+    rewardCoins,
+    rewardXp,
+    rewardGems,
+    combo,
+    rushHourActive,
+    messageAr,
+    state,
+  };
+  return c.json(response, 200);
+});
+
+// -----------------------------------------------------------------------------
+// POST /api/game/hype-boost
+// 60-second "ساعة الذروة / Rush Hour" active boost with 3-minute cooldown
+// -----------------------------------------------------------------------------
+gameRoutes.post('/hype-boost', async (c) => {
+  const playerId = c.get('playerId');
+  try {
+    await c.req.json<HypeBoostRequest>();
+  } catch {
+    // Empty body is valid
+  }
+
+  const nowMs = Date.now();
+  const existingHype = hypeBoostByPlayer.get(playerId);
+  if (existingHype && existingHype.cooldownEndsAt > nowMs) {
+    const remainingSec = Math.max(1, Math.ceil((existingHype.cooldownEndsAt - nowMs) / 1000));
+    return c.json(
+      {
+        ok: false as const,
+        error: `Rush Hour boost on cooldown (${remainingSec}s remaining)`,
+        code: 'HYPE_COOLDOWN',
+        messageAr: `ساعة الذروة في فترة تهدئة! تقدر تشغّلها تاني بعد ${remainingSec} ثانية.`,
+      },
+      429,
+    );
+  }
+
+  const synced = await loadAndAutoCompletePlayer(c.env, playerId, { nowMs });
+  if (!synced) {
+    return c.json(
+      { ok: false as const, error: 'Player not found', code: 'PLAYER_NOT_FOUND', messageAr: 'لم يتم العثور على الحساب.' },
+      404,
+    );
+  }
+
+  const rewardCoins = Math.max(
+    80,
+    Math.round(synced.computed.coinsPerMin * 1.5 + synced.computed.hqLevel * 45),
+  );
+  const rewardXp = 25 + synced.computed.hqLevel * 10;
+
+  const res = await c.env.DB.prepare(
+    `UPDATE players
+     SET coins = coins + ?,
+         xp = xp + ?,
+         state_version = state_version + 1,
+         updated_at = ?
+     WHERE id = ? AND state_version = ?`,
+  )
+    .bind(rewardCoins, rewardXp, nowMs, playerId, synced.playerRow.state_version)
+    .run();
+
+  if ((res.meta.changes ?? 0) !== 1) {
+    return c.json(
+      {
+        ok: false as const,
+        error: 'Concurrent state modification; please retry',
+        code: 'STATE_CONFLICT',
+        messageAr: 'حدث تعارض أثناء تفعيل ساعة الذروة، حاول تاني.',
+      },
+      409,
+    );
+  }
+
+  const endsAtMs = nowMs + HYPE_BOOST_DURATION_SEC * 1000;
+  const cooldownEndsAtMs = nowMs + HYPE_BOOST_COOLDOWN_SEC * 1000;
+  pruneMapIfNeeded(hypeBoostByPlayer);
+  hypeBoostByPlayer.set(playerId, { endsAt: endsAtMs, cooldownEndsAt: cooldownEndsAtMs });
+
+  const refreshed = await loadAndAutoCompletePlayer(c.env, playerId, { nowMs });
+  if (!refreshed) {
+    return c.json({ ok: false as const, error: 'Player not found', code: 'PLAYER_NOT_FOUND' }, 404);
+  }
+
+  const state = await buildGameStatePayload(c.env, refreshed, { allowSpawnEvent: false });
+  const response: HypeBoostResponse = {
+    ok: true,
+    rewardCoins,
+    rewardXp,
+    durationSec: HYPE_BOOST_DURATION_SEC,
+    cooldownSec: HYPE_BOOST_COOLDOWN_SEC,
+    endsAt: new Date(endsAtMs).toISOString(),
+    cooldownEndsAt: new Date(cooldownEndsAtMs).toISOString(),
+    messageAr: `🔥 ساعة الذروة اشتغلت لمدة 60 ثانية! +${rewardCoins} جنيه فوري وبونص x1.5 على كل طلبات الزباين!`,
     state,
   };
   return c.json(response, 200);
