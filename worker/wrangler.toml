@@ -3,19 +3,16 @@ main = "src/index.ts"
 compatibility_date = "2024-12-18"
 compatibility_flags = ["nodejs_compat"]
 
+[observability]
+enabled = true
+
 [vars]
-DEV_MODE = "true"
-JWT_SECRET = "ahwa-cyber-kings-local-dev-jwt-secret-change-in-prod"
-ADMIN_SECRET = "ahwa-admin-local-secret"
-INSTAPAY_HANDLE = "ahwacyber@instapay"
-VODAFONE_CASH_NUMBER = "01099887766"
-TELEGRAM_BOT_TOKEN = ""
-TELEGRAM_ADMIN_CHAT_ID = ""
+DEV_MODE = "false"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "ahwa-cyber-kings-db"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "5da4cff7-0b7e-481d-a055-93a4bac8972b"
 migrations_dir = "migrations"
 
 # Optional R2 bucket (not required: receipts are stored directly in D1 free 5 GB tier
