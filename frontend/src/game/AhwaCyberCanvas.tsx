@@ -1,0 +1,1529 @@
+// =============================================================================
+// AhwaCyberCanvas — PixiJS v8 2D Isometric Egyptian Ahwa & Cyber Café World
+// 60 FPS mobile-friendly WebGL canvas with touch/mouse pan & zoom, dynamic
+// sprite loading with stylized fallbacks, A* Egyptian staff/customers,
+// object-pooled VFX, placement/move ghost previews, and interactive live events.
+// =============================================================================
+
+import React, { useEffect, useRef } from 'react';
+import { Application, Container, Graphics, Sprite, Text } from 'pixi.js';
+import {
+  AHWA_ZONE_MAX_X,
+  STATIONS_CONFIG,
+  getEffectiveUpgradeDurationSec,
+  getStationLevelConfig,
+  getUnlockedGridBounds,
+  isGridPlacementValid,
+  isVipActiveAt,
+} from '@shared/gameConfig';
+import type {
+  GameEventType,
+  GridBounds,
+  PlacedStation,
+  PlayerProfile,
+  StationType,
+} from '@shared/types';
+import { createStationVisual, gameAssets } from './assetLoader';
+import { CharacterManager } from './characterAgent';
+import {
+  HALF_TILE_H,
+  HALF_TILE_W,
+  MAP_SIZE,
+  TILE_H,
+  TILE_W,
+  getFootprintCenterScreen,
+  getFootprintDiamond,
+  getStationDepth,
+  gridToScreen,
+  isInsideBounds,
+  isInsideMap,
+  screenToGridInt,
+  type GridPoint,
+} from './isoMath';
+import { ParticleSystem } from './particles';
+import { buildNavigationGrid, type NavigationGrid } from './pathfinding';
+
+// -----------------------------------------------------------------------------
+// Public Component Contract
+// -----------------------------------------------------------------------------
+
+export interface ActiveLiveEvent {
+  type: GameEventType;
+  expiresAt?: number;
+  endsAt?: string;
+  id?: string;
+  titleAr: string;
+  hintAr?: string;
+  descriptionAr?: string;
+  resolved?: boolean;
+}
+
+export interface AhwaCyberCanvasProps {
+  player: PlayerProfile;
+  stations: PlacedStation[];
+  pendingCoins: number;
+  placementMode: { stationType: StationType } | null;
+  moveMode: { stationId: string } | null;
+  activeEvent: ActiveLiveEvent | null;
+  selectedStationId?: string | null;
+  onSelectStation: (station: PlacedStation | null) => void;
+  onPlaceAt: (gridX: number, gridY: number) => void;
+  onMoveTo: (stationId: string, gridX: number, gridY: number) => void;
+  onCollectCoins: () => void;
+  onResolveEvent: () => void;
+}
+
+// -----------------------------------------------------------------------------
+// Internal Render Node Types
+// -----------------------------------------------------------------------------
+
+interface StationNode {
+  id: string;
+  station: PlacedStation;
+  root: Container;
+  visualHolder: Container;
+  selectRing: Graphics;
+  scaffoldingGfx: Graphics;
+  progressContainer: Container;
+  progressFill: Graphics;
+  timerText: Text;
+  levelBadge: Container;
+  visualHeight: number;
+  usingSprite: boolean;
+  renderedType: StationType;
+  renderedLevel: number;
+  renderedNeon: boolean;
+}
+
+interface CalloutHitZone {
+  worldX: number;
+  worldY: number;
+  halfW: number;
+  halfH: number;
+}
+
+const MIN_ZOOM = 0.46;
+const MAX_ZOOM = 1.85;
+
+function formatCountdown(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds));
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${mins}:${rem < 10 ? '0' : ''}${rem}`;
+}
+
+function isStationUpgrading(st: PlacedStation, nowMs: number): boolean {
+  if (st.status === 'building' || st.status === 'upgrading') return true;
+  if (st.upgradeEndsAt) {
+    const endMs = Date.parse(st.upgradeEndsAt);
+    return Number.isFinite(endMs) && endMs > nowMs;
+  }
+  return false;
+}
+
+function getActiveEventType(ev: ActiveLiveEvent | null, nowMs: number): GameEventType | null {
+  if (!ev || ev.resolved) return null;
+  const endMs =
+    typeof ev.expiresAt === 'number'
+      ? ev.expiresAt
+      : ev.endsAt
+        ? Date.parse(ev.endsAt)
+        : Number.POSITIVE_INFINITY;
+  if (Number.isFinite(endMs) && endMs <= nowMs) return null;
+  return ev.type;
+}
+
+function findEventTargetStation(
+  stations: PlacedStation[],
+  eventType: GameEventType,
+): PlacedStation | null {
+  const hq = stations.find((s) => s.type === 'cafe_hq') ?? stations[0] ?? null;
+  if (eventType === 'power_cut') {
+    return stations.find((s) => s.type === 'ac_generator' && s.status !== 'building') ?? hq;
+  }
+  if (eventType === 'match_rush') {
+    return stations.find((s) => s.type === 'match_tv' && s.status !== 'building') ?? hq;
+  }
+  if (eventType === 'internet_drop') {
+    return stations.find((s) => s.type === 'fiber_router' && s.status !== 'building') ?? hq;
+  }
+  return hq;
+}
+
+function findFirstValidPlacementTile(
+  stations: PlacedStation[],
+  type: StationType,
+  bounds: GridBounds,
+  ignoreStationId?: string,
+): GridPoint {
+  const cfg = STATIONS_CONFIG[type];
+  const preferAhwa = cfg.zone === 'ahwa';
+  const preferCyber = cfg.zone === 'cyber';
+
+  const centerX = preferAhwa
+    ? Math.max(bounds.minX, Math.min(AHWA_ZONE_MAX_X, Math.floor((bounds.minX + AHWA_ZONE_MAX_X) / 2)))
+    : preferCyber
+      ? Math.max(AHWA_ZONE_MAX_X + 1, Math.min(bounds.maxX, Math.floor((AHWA_ZONE_MAX_X + 1 + bounds.maxX) / 2)))
+      : Math.floor((bounds.minX + bounds.maxX) / 2);
+  const centerY = Math.floor((bounds.minY + bounds.maxY) / 2);
+
+  let best: GridPoint | null = null;
+  let bestDist = Infinity;
+
+  for (let y = bounds.minY; y <= bounds.maxY; y++) {
+    for (let x = bounds.minX; x <= bounds.maxX; x++) {
+      if (isGridPlacementValid(stations, type, x, y, bounds, ignoreStationId).valid) {
+        const d = Math.hypot(x - centerX, y - centerY);
+        if (d < bestDist) {
+          bestDist = d;
+          best = { gx: x, gy: y };
+        }
+      }
+    }
+  }
+
+  return best ?? { gx: centerX, gy: centerY };
+}
+
+// -----------------------------------------------------------------------------
+// AhwaCyberCanvas React Component
+// -----------------------------------------------------------------------------
+
+export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const propsRef = useRef<AhwaCyberCanvasProps>(props);
+  propsRef.current = props;
+
+  // Imperative sync bridge so React prop updates immediately update Pixi world
+  const syncWorldRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    syncWorldRef.current?.();
+  }, [
+    props.player,
+    props.stations,
+    props.pendingCoins,
+    props.placementMode,
+    props.moveMode,
+    props.activeEvent,
+    props.selectedStationId,
+  ]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    let disposed = false;
+    let initialized = false;
+    const app = new Application();
+
+    // Camera state (world container transform)
+    const camera = {
+      x: 0,
+      y: 0,
+      zoom: 1,
+      initialized: false,
+    };
+
+    // Scene layers
+    const skyStarsLayer = new Container();
+    const world = new Container();
+    const floorLayer = new Container();
+    const ghostLayer = new Container();
+    const entityLayer = new Container();
+    entityLayer.sortableChildren = true;
+    const calloutLayer = new Container();
+    const screenEventLayer = new Container();
+
+    // Sub-systems
+    const particles = new ParticleSystem();
+    const characters = new CharacterManager(entityLayer);
+    const stationNodes = new Map<string, StationNode>();
+
+    // Cached dynamic world state
+    let navGrid: NavigationGrid = buildNavigationGrid([], getUnlockedGridBounds(8));
+    let currentBounds: GridBounds = getUnlockedGridBounds(8);
+    let lastFloorSignature = '';
+    let localSelectedStationId: string | null = propsRef.current.selectedStationId ?? null;
+    let ghostTile: GridPoint | null = null;
+    let ghostModeKey = '';
+    let elapsed = 0;
+
+    // Coin collect floating bubble over cafe_hq
+    const coinBubble = new Container();
+    const coinBubbleBg = new Graphics();
+    const coinBubbleText = new Text({
+      text: '',
+      style: {
+        fontFamily: 'Cairo, Tajawal, system-ui, sans-serif',
+        fontSize: 12.5,
+        fontWeight: '800',
+        fill: 0x451a03,
+      },
+    });
+    coinBubbleText.anchor.set(0.5);
+    coinBubble.addChild(coinBubbleBg, coinBubbleText);
+    coinBubble.visible = false;
+    calloutLayer.addChild(coinBubble);
+    let coinHitZone: CalloutHitZone | null = null;
+
+    // Live event world highlight + floating action callout
+    const eventHighlightGfx = new Graphics();
+    const eventBubble = new Container();
+    const eventBubbleBg = new Graphics();
+    const eventBubbleText = new Text({
+      text: '',
+      style: {
+        fontFamily: 'Cairo, Tajawal, system-ui, sans-serif',
+        fontSize: 12.5,
+        fontWeight: '800',
+        fill: 0xffffff,
+      },
+    });
+    eventBubbleText.anchor.set(0.5);
+    eventBubble.addChild(eventBubbleBg, eventBubbleText);
+    eventBubble.visible = false;
+    calloutLayer.addChild(eventHighlightGfx, eventBubble);
+    let eventHitZone: CalloutHitZone | null = null;
+
+    // Screen-space blackout / stadium glow overlay
+    const blackoutGfx = new Graphics();
+    screenEventLayer.addChild(blackoutGfx);
+
+    // Ghost preview graphics
+    const ghostGridGfx = new Graphics();
+    const ghostFootprintGfx = new Graphics();
+    const ghostVisualHolder = new Container();
+    ghostVisualHolder.alpha = 0.72;
+    ghostLayer.addChild(ghostGridGfx, ghostFootprintGfx, ghostVisualHolder);
+    let ghostRenderedStationKey = '';
+
+    // Twinkling Cairo evening stars data
+    const stars: Array<{ gfx: Graphics; phase: number; speed: number; baseAlpha: number }> = [];
+
+    // -------------------------------------------------------------------------
+    // Camera Helpers
+    // -------------------------------------------------------------------------
+
+    const centerCameraOnCafe = (width: number, height: number) => {
+      const mapCenter = gridToScreen(MAP_SIZE * 0.5, MAP_SIZE * 0.5);
+      // Fit unlocked span comfortably on both narrow mobile screens and wide desktop monitors
+      const hqStation = propsRef.current.stations.find((s) => s.type === 'cafe_hq');
+      const hqLevel = hqStation?.level ?? propsRef.current.player.hqLevel ?? 1;
+      const span = getStationLevelConfig('cafe_hq', hqLevel).unlockedGridSpan ?? 8;
+      const desiredSpanPx = (span + 2.5) * TILE_W;
+      const fitZoom = Math.min(width / desiredSpanPx, (height * 0.85) / (desiredSpanPx * 0.56));
+      camera.zoom = Math.max(0.62, Math.min(1.18, fitZoom));
+      camera.x = width * 0.5 - mapCenter.x * camera.zoom;
+      camera.y = height * 0.52 - mapCenter.y * camera.zoom;
+      camera.initialized = true;
+      applyCameraTransform();
+    };
+
+    const clampCamera = (width: number, height: number) => {
+      const mapCenter = gridToScreen(MAP_SIZE * 0.5, MAP_SIZE * 0.5);
+      const maxOffsetX = (MAP_SIZE * HALF_TILE_W + 120) * camera.zoom;
+      const maxOffsetY = (MAP_SIZE * HALF_TILE_H + 140) * camera.zoom;
+
+      const targetCenterX = width * 0.5 - mapCenter.x * camera.zoom;
+      const targetCenterY = height * 0.5 - mapCenter.y * camera.zoom;
+
+      camera.x = Math.max(targetCenterX - maxOffsetX, Math.min(targetCenterX + maxOffsetX, camera.x));
+      camera.y = Math.max(targetCenterY - maxOffsetY, Math.min(targetCenterY + maxOffsetY, camera.y));
+    };
+
+    const applyCameraTransform = () => {
+      world.position.set(camera.x, camera.y);
+      world.scale.set(camera.zoom);
+    };
+
+    const clientToWorld = (clientX: number, clientY: number): { x: number; y: number } => {
+      const rect = app.canvas.getBoundingClientRect();
+      const sx = clientX - rect.left;
+      const sy = clientY - rect.top;
+      return {
+        x: (sx - camera.x) / camera.zoom,
+        y: (sy - camera.y) / camera.zoom,
+      };
+    };
+
+    // -------------------------------------------------------------------------
+    // Floor Builder (16x16 Ahwa Mosaic + Cyber Neon + Locked Padlocks)
+    // -------------------------------------------------------------------------
+
+    const buildFloor = (bounds: GridBounds, neonTheme: boolean) => {
+      floorLayer.removeChildren();
+
+      const ahwaTex = gameAssets.getAsset('floor_ahwa');
+      const cyberTex = gameAssets.getAsset('floor_cyber');
+
+      // 1. 3D Elevated Cairo Block Slab beneath the 16x16 isometric map
+      const slabGfx = new Graphics();
+      const top = gridToScreen(0, 0);
+      const right = gridToScreen(MAP_SIZE, 0);
+      const bottom = gridToScreen(MAP_SIZE, MAP_SIZE);
+      const left = gridToScreen(0, MAP_SIZE);
+      const thickness = 26;
+
+      // Soft ambient drop shadow beneath slab
+      slabGfx
+        .poly([
+          top.x,
+          top.y + thickness + 10,
+          right.x + 12,
+          right.y + thickness + 12,
+          bottom.x,
+          bottom.y + thickness + 18,
+          left.x - 12,
+          left.y + thickness + 12,
+        ])
+        .fill({ color: 0x020617, alpha: 0.55 });
+
+      // Left slab wall (Ahwa terracotta stone)
+      slabGfx
+        .poly([left.x, left.y, bottom.x, bottom.y, bottom.x, bottom.y + thickness, left.x, left.y + thickness])
+        .fill(0x451a03)
+        .stroke({ width: 1.5, color: 0x78350f });
+
+      // Right slab wall (Cyber dark slate)
+      slabGfx
+        .poly([bottom.x, bottom.y, right.x, right.y, right.x, right.y + thickness, bottom.x, bottom.y + thickness])
+        .fill(0x0f172a)
+        .stroke({ width: 1.5, color: neonTheme ? 0xa855f7 : 0x06b6d4 });
+
+      floorLayer.addChild(slabGfx);
+
+      // 2. Render 16x16 tiles split between Ahwa (x <= 7) and Cyber (x >= 8)
+      const tileGfx = new Graphics();
+      const lockedOverlayGfx = new Graphics();
+
+      for (let y = 0; y < MAP_SIZE; y++) {
+        for (let x = 0; x < MAP_SIZE; x++) {
+          const isAhwa = x <= AHWA_ZONE_MAX_X;
+          const unlocked = isInsideBounds(x, y, bounds);
+          const diamond = getFootprintDiamond(x, y, 1, 1);
+          const checker = (x + y) % 2 === 0;
+
+          if (isAhwa && ahwaTex) {
+            const tileSprite = new Sprite(ahwaTex.texture);
+            tileSprite.anchor.set(ahwaTex.entry.anchorX, ahwaTex.entry.anchorY);
+            const center = getFootprintCenterScreen(x, y, 1, 1);
+            tileSprite.position.set(center.x, center.y);
+            // 256x256 texture contains an isometric diamond (~248x140 opaque); scale canvas so diamond matches TILE_W x TILE_H
+            tileSprite.width = (256 / 248) * (TILE_W + 1.5);
+            tileSprite.height = (256 / 140) * (TILE_H + 1.2);
+            tileSprite.alpha = unlocked ? 1 : 0.36;
+            floorLayer.addChild(tileSprite);
+          } else if (!isAhwa && cyberTex) {
+            const tileSprite = new Sprite(cyberTex.texture);
+            tileSprite.anchor.set(cyberTex.entry.anchorX, cyberTex.entry.anchorY);
+            const center = getFootprintCenterScreen(x, y, 1, 1);
+            tileSprite.position.set(center.x, center.y);
+            tileSprite.width = (256 / 248) * (TILE_W + 1.5);
+            tileSprite.height = (256 / 140) * (TILE_H + 1.2);
+            tileSprite.alpha = unlocked ? 1 : 0.36;
+            floorLayer.addChild(tileSprite);
+          } else {
+            // Crisp procedural Cairo mosaic (Ahwa) & Neon esports tiles (Cyber)
+            const fillColor = isAhwa
+              ? checker
+                ? 0xc27a44
+                : 0xb06735
+              : neonTheme
+                ? checker
+                  ? 0x1e1640
+                  : 0x151033
+                : checker
+                  ? 0x18233c
+                  : 0x111a2e;
+            const strokeColor = isAhwa
+              ? 0x78350f
+              : neonTheme
+                ? 0xa855f7
+                : 0x0ea5e9;
+
+            tileGfx
+              .poly(diamond)
+              .fill({ color: fillColor, alpha: unlocked ? 0.98 : 0.38 })
+              .stroke({
+                width: 1,
+                color: strokeColor,
+                alpha: unlocked ? (isAhwa ? 0.32 : neonTheme ? 0.42 : 0.28) : 0.14,
+              });
+
+            // Subtle Egyptian geometric diamond accent on unlocked Ahwa tiles
+            if (isAhwa && unlocked && checker) {
+              const c = getFootprintCenterScreen(x, y, 1, 1);
+              tileGfx
+                .poly([c.x, c.y - 6, c.x + 12, c.y, c.x, c.y + 6, c.x - 12, c.y])
+                .fill({ color: 0xfde68a, alpha: 0.16 });
+            }
+            // Subtle cyber circuit node on unlocked Cyber tiles
+            if (!isAhwa && unlocked && !checker) {
+              const c = getFootprintCenterScreen(x, y, 1, 1);
+              tileGfx.circle(c.x, c.y, 2).fill({ color: neonTheme ? 0xe879f9 : 0x22d3ee, alpha: 0.3 });
+            }
+          }
+
+          if (!unlocked) {
+            lockedOverlayGfx.poly(diamond).fill({ color: 0x050816, alpha: 0.46 });
+          }
+        }
+      }
+
+      floorLayer.addChild(tileGfx);
+      floorLayer.addChild(lockedOverlayGfx);
+
+      // 3. Glowing zone divider strip between Ahwa (x=7) and Cyber (x=8)
+      const dividerGfx = new Graphics();
+      const divStart = gridToScreen(AHWA_ZONE_MAX_X + 1, 0);
+      const divEnd = gridToScreen(AHWA_ZONE_MAX_X + 1, MAP_SIZE);
+      dividerGfx
+        .moveTo(divStart.x, divStart.y)
+        .lineTo(divEnd.x, divEnd.y)
+        .stroke({ width: 5, color: neonTheme ? 0xe879f9 : 0x22d3ee, alpha: 0.32 });
+      dividerGfx
+        .moveTo(divStart.x, divStart.y)
+        .lineTo(divEnd.x, divEnd.y)
+        .stroke({ width: 2, color: 0xfde047, alpha: 0.78 });
+
+      // 4. Unlocked expansion perimeter border
+      const uTop = gridToScreen(bounds.minX, bounds.minY);
+      const uRight = gridToScreen(bounds.maxX + 1, bounds.minY);
+      const uBottom = gridToScreen(bounds.maxX + 1, bounds.maxY + 1);
+      const uLeft = gridToScreen(bounds.minX, bounds.maxY + 1);
+      dividerGfx
+        .poly([uTop.x, uTop.y, uRight.x, uRight.y, uBottom.x, uBottom.y, uLeft.x, uLeft.y])
+        .stroke({ width: 2.5, color: 0xfbbf24, alpha: 0.65 });
+
+      // 5. Cozy welcome street mat at entrance (middle of unlocked front edge)
+      const midEntranceX = Math.floor((bounds.minX + bounds.maxX) / 2);
+      const entranceY = Math.min(MAP_SIZE - 1, bounds.maxY + 1);
+      if (entranceY < MAP_SIZE) {
+        const matDiamond = getFootprintDiamond(midEntranceX, entranceY, 2, 1);
+        dividerGfx
+          .poly(matDiamond)
+          .fill({ color: 0xb91c1c, alpha: 0.72 })
+          .stroke({ width: 2, color: 0xfacc15, alpha: 0.9 });
+      }
+
+      // 6. Subtle padlock icons on locked outer border regions (only when map isn't fully unlocked)
+      if (bounds.minX > 0 || bounds.maxX < MAP_SIZE - 1) {
+        const lockSamples: GridPoint[] = [
+          { gx: Math.max(0, bounds.minX - 2), gy: Math.floor(MAP_SIZE / 2) },
+          { gx: Math.min(MAP_SIZE - 1, bounds.maxX + 2), gy: Math.floor(MAP_SIZE / 2) },
+          { gx: Math.floor(MAP_SIZE / 2), gy: Math.max(0, bounds.minY - 2) },
+          { gx: Math.floor(MAP_SIZE / 2), gy: Math.min(MAP_SIZE - 1, bounds.maxY + 2) },
+        ];
+        for (const pt of lockSamples) {
+          if (isInsideBounds(pt.gx, pt.gy, bounds)) continue;
+          const pos = getFootprintCenterScreen(pt.gx, pt.gy, 1, 1);
+          // Padlock shackle + body
+          dividerGfx
+            .moveTo(pos.x - 5, pos.y - 5)
+            .arc(pos.x, pos.y - 5, 5, Math.PI, 0)
+            .stroke({ width: 2, color: 0x94a3b8, alpha: 0.7 });
+          dividerGfx
+            .roundRect(pos.x - 7, pos.y - 5, 14, 11, 2.5)
+            .fill({ color: 0x1e293b, alpha: 0.85 })
+            .stroke({ width: 1.5, color: 0x94a3b8, alpha: 0.75 });
+          dividerGfx.circle(pos.x, pos.y, 1.8).fill(0xfbbf24);
+        }
+      }
+
+      floorLayer.addChild(dividerGfx);
+
+      // 7. Zone Arabic Signage Labels along outer top edges
+      const ahwaLabelPos = gridToScreen(3.5, Math.max(0.2, bounds.minY - 0.6));
+      const ahwaSign = createZonePill('☕ منطقة القهوة', 0xd97706, 0xfffbeb);
+      ahwaSign.position.set(ahwaLabelPos.x, ahwaLabelPos.y - 12);
+      floorLayer.addChild(ahwaSign);
+
+      const cyberLabelPos = gridToScreen(12.2, Math.max(0.2, bounds.minY - 0.6));
+      const cyberSign = createZonePill(
+        '⚡ منطقة السايبر',
+        neonTheme ? 0xc026d3 : 0x0891b2,
+        0xecfeff,
+      );
+      cyberSign.position.set(cyberLabelPos.x, cyberLabelPos.y - 12);
+      floorLayer.addChild(cyberSign);
+    };
+
+    const createZonePill = (labelText: string, borderColor: number, textColor: number): Container => {
+      const c = new Container();
+      const txt = new Text({
+        text: labelText,
+        style: {
+          fontFamily: 'Cairo, Tajawal, system-ui, sans-serif',
+          fontSize: 12,
+          fontWeight: '800',
+          fill: textColor,
+        },
+      });
+      txt.anchor.set(0.5);
+      const bg = new Graphics();
+      const w = txt.width + 18;
+      const h = 24;
+      bg.roundRect(-w / 2, -h / 2, w, h, 12)
+        .fill({ color: 0x0f172a, alpha: 0.82 })
+        .stroke({ width: 1.8, color: borderColor, alpha: 0.9 });
+      c.addChild(bg, txt);
+      return c;
+    };
+
+    // -------------------------------------------------------------------------
+    // Station Nodes Reconciliation
+    // -------------------------------------------------------------------------
+
+    const createStationNode = (station: PlacedStation, neonTheme: boolean): StationNode => {
+      const root = new Container();
+      const selectRing = new Graphics();
+      const visualHolder = new Container();
+      const scaffoldingGfx = new Graphics();
+
+      // Upgrade progress bar + live countdown
+      const progressContainer = new Container();
+      const progressBg = new Graphics();
+      progressBg
+        .roundRect(-34, -6, 68, 12, 6)
+        .fill({ color: 0x0f172a, alpha: 0.9 })
+        .stroke({ width: 1.2, color: 0xf59e0b });
+      const progressFill = new Graphics();
+      const timerText = new Text({
+        text: '',
+        style: {
+          fontFamily: 'Cairo, Tajawal, system-ui, sans-serif',
+          fontSize: 10,
+          fontWeight: '800',
+          fill: 0xfef08a,
+          stroke: { color: 0x0f172a, width: 2.5 },
+        },
+      });
+      timerText.anchor.set(0.5);
+      timerText.position.set(0, -14);
+      progressContainer.addChild(progressBg, progressFill, timerText);
+      progressContainer.visible = false;
+
+      // Crisp Lv.X badge
+      const levelBadge = new Container();
+
+      root.addChild(selectRing, visualHolder, scaffoldingGfx, levelBadge, progressContainer);
+
+      const node: StationNode = {
+        id: station.id,
+        station,
+        root,
+        visualHolder,
+        selectRing,
+        scaffoldingGfx,
+        progressContainer,
+        progressFill,
+        timerText,
+        levelBadge,
+        visualHeight: 74,
+        usingSprite: false,
+        renderedType: station.type,
+        renderedLevel: station.level,
+        renderedNeon: neonTheme,
+      };
+
+      rebuildStationVisual(node, neonTheme);
+      updateStationNodePosition(node);
+      return node;
+    };
+
+    const rebuildStationVisual = (node: StationNode, neonTheme: boolean) => {
+      node.visualHolder.removeChildren();
+      const res = createStationVisual(node.station.type, node.station.level, neonTheme);
+      node.visualHolder.addChild(res.container);
+      node.visualHeight = res.visualHeight;
+      node.usingSprite = res.usingSprite;
+      node.renderedType = node.station.type;
+      node.renderedLevel = node.station.level;
+      node.renderedNeon = neonTheme;
+
+      // Rebuild level pill
+      node.levelBadge.removeChildren();
+      const cfg = STATIONS_CONFIG[node.station.type];
+      const badgeColor =
+        node.station.type === 'cafe_hq'
+          ? 0xf59e0b
+          : cfg.zone === 'ahwa'
+            ? 0xd97706
+            : neonTheme
+              ? 0xd946ef
+              : 0x06b6d4;
+      const lvlTxt = new Text({
+        text: `Lv.${node.station.level}`,
+        style: {
+          fontFamily: 'Cairo, Tajawal, system-ui, sans-serif',
+          fontSize: 9.5,
+          fontWeight: '800',
+          fill: 0xffffff,
+        },
+      });
+      lvlTxt.anchor.set(0.5);
+      const bw = Math.max(30, lvlTxt.width + 10);
+      const bh = 16;
+      const bg = new Graphics();
+      bg.roundRect(-bw / 2, -bh / 2, bw, bh, 8)
+        .fill({ color: 0x0f172a, alpha: 0.88 })
+        .stroke({ width: 1.5, color: badgeColor });
+      node.levelBadge.addChild(bg, lvlTxt);
+      node.levelBadge.position.set(
+        (cfg.footprint.w + cfg.footprint.h) * 14,
+        (cfg.footprint.w + cfg.footprint.h) * 5,
+      );
+
+      // Position progress bar above building roof
+      node.progressContainer.position.set(0, -node.visualHeight * 0.72);
+    };
+
+    const updateStationNodePosition = (node: StationNode) => {
+      const cfg = STATIONS_CONFIG[node.station.type];
+      const center = getFootprintCenterScreen(
+        node.station.x,
+        node.station.y,
+        cfg.footprint.w,
+        cfg.footprint.h,
+      );
+      node.root.position.set(center.x, center.y);
+      node.root.zIndex = getStationDepth(
+        node.station.x,
+        node.station.y,
+        cfg.footprint.w,
+        cfg.footprint.h,
+      );
+    };
+
+    // -------------------------------------------------------------------------
+    // Ghost Preview (Placement / Move Mode)
+    // -------------------------------------------------------------------------
+
+    const refreshGhostPreview = () => {
+      const { placementMode, moveMode, stations, player } = propsRef.current;
+      ghostGridGfx.clear();
+      ghostFootprintGfx.clear();
+
+      let activeType: StationType | null = null;
+      let ignoreId: string | undefined;
+
+      if (placementMode) {
+        activeType = placementMode.stationType;
+      } else if (moveMode) {
+        const moving = stations.find((s) => s.id === moveMode.stationId);
+        if (moving) {
+          activeType = moving.type;
+          ignoreId = moving.id;
+        }
+      }
+
+      if (!activeType) {
+        ghostLayer.visible = false;
+        ghostTile = null;
+        ghostModeKey = '';
+        return;
+      }
+
+      ghostLayer.visible = true;
+      const modeKey = placementMode ? `place:${placementMode.stationType}` : `move:${moveMode?.stationId}`;
+      if (modeKey !== ghostModeKey || !ghostTile) {
+        ghostModeKey = modeKey;
+        ghostTile = findFirstValidPlacementTile(stations, activeType, currentBounds, ignoreId);
+      }
+
+      // Draw crisp tile guidelines across unlocked area
+      for (let y = currentBounds.minY; y <= currentBounds.maxY; y++) {
+        for (let x = currentBounds.minX; x <= currentBounds.maxX; x++) {
+          const diamond = getFootprintDiamond(x, y, 1, 1);
+          ghostGridGfx.poly(diamond).stroke({ width: 1, color: 0xffffff, alpha: 0.18 });
+        }
+      }
+
+      const cfg = STATIONS_CONFIG[activeType];
+      const validation = isGridPlacementValid(
+        stations,
+        activeType,
+        ghostTile.gx,
+        ghostTile.gy,
+        currentBounds,
+        ignoreId,
+      );
+      const fillCol = validation.valid ? 0x22c55e : 0xef4444;
+      const strokeCol = validation.valid ? 0x86efac : 0xfca5a5;
+
+      // Highlight each tile of the ghost footprint
+      for (let dy = 0; dy < cfg.footprint.h; dy++) {
+        for (let dx = 0; dx < cfg.footprint.w; dx++) {
+          const tx = ghostTile.gx + dx;
+          const ty = ghostTile.gy + dy;
+          if (!isInsideMap(tx, ty)) continue;
+          const tileDiamond = getFootprintDiamond(tx, ty, 1, 1);
+          ghostFootprintGfx
+            .poly(tileDiamond)
+            .fill({ color: fillCol, alpha: 0.42 })
+            .stroke({ width: 2.2, color: strokeCol, alpha: 0.95 });
+        }
+      }
+
+      // Render translucent station preview sprite/graphic
+      const visualKey = `${activeType}:${player.neonThemeUnlocked ? '1' : '0'}:${gameAssets.hasTexture(cfg.spriteKey) ? 's' : 'p'}`;
+      if (ghostRenderedStationKey !== visualKey) {
+        ghostVisualHolder.removeChildren();
+        const preview = createStationVisual(activeType, 1, player.neonThemeUnlocked);
+        ghostVisualHolder.addChild(preview.container);
+        ghostRenderedStationKey = visualKey;
+      }
+
+      const center = getFootprintCenterScreen(
+        ghostTile.gx,
+        ghostTile.gy,
+        cfg.footprint.w,
+        cfg.footprint.h,
+      );
+      ghostVisualHolder.position.set(center.x, center.y);
+      ghostVisualHolder.tint = validation.valid ? 0xdcfce7 : 0xfecaca;
+    };
+
+    // -------------------------------------------------------------------------
+    // Full World State Sync (called when React props or loaded assets change)
+    // -------------------------------------------------------------------------
+
+    const syncWorldFromProps = () => {
+      if (disposed || !initialized) return;
+      const { player, stations, activeEvent, selectedStationId } = propsRef.current;
+
+      if (selectedStationId !== undefined) {
+        localSelectedStationId = selectedStationId;
+      }
+
+      const hqStation = stations.find((s) => s.type === 'cafe_hq');
+      const hqLevel = hqStation?.level ?? player.hqLevel ?? 1;
+      const unlockedSpan = getStationLevelConfig('cafe_hq', hqLevel).unlockedGridSpan ?? 8;
+      currentBounds = getUnlockedGridBounds(unlockedSpan);
+      navGrid = buildNavigationGrid(stations, currentBounds);
+
+      // Rebuild floor only if bounds, neon theme, or floor textures changed
+      const floorSig = `${currentBounds.minX}-${currentBounds.maxX}-${player.neonThemeUnlocked ? 1 : 0}-${gameAssets.hasTexture('floor_ahwa') ? 1 : 0}-${gameAssets.hasTexture('floor_cyber') ? 1 : 0}`;
+      if (floorSig !== lastFloorSignature) {
+        lastFloorSignature = floorSig;
+        buildFloor(currentBounds, player.neonThemeUnlocked);
+      }
+
+      // Sync placed stations
+      const liveIds = new Set<string>();
+      for (const st of stations) {
+        liveIds.add(st.id);
+        const existing = stationNodes.get(st.id);
+        if (!existing) {
+          const node = createStationNode(st, player.neonThemeUnlocked);
+          stationNodes.set(st.id, node);
+          entityLayer.addChild(node.root);
+        } else {
+          existing.station = st;
+          updateStationNodePosition(existing);
+          const hasSpriteNow = gameAssets.hasTexture(STATIONS_CONFIG[st.type].spriteKey);
+          if (
+            existing.renderedType !== st.type ||
+            existing.renderedLevel !== st.level ||
+            existing.renderedNeon !== player.neonThemeUnlocked ||
+            (!existing.usingSprite && hasSpriteNow)
+          ) {
+            rebuildStationVisual(existing, player.neonThemeUnlocked);
+          }
+        }
+      }
+
+      for (const [id, node] of stationNodes.entries()) {
+        if (!liveIds.has(id)) {
+          entityLayer.removeChild(node.root);
+          node.root.destroy({ children: true });
+          stationNodes.delete(id);
+        }
+      }
+
+      // Sync Egyptian Staff & Customers
+      const eventType = getActiveEventType(activeEvent, Date.now());
+      characters.syncRoster(hqLevel, stations, navGrid, eventType);
+
+      // Refresh placement/move ghost preview
+      refreshGhostPreview();
+    };
+
+    syncWorldRef.current = syncWorldFromProps;
+
+    // -------------------------------------------------------------------------
+    // Per-Frame Animation Update (60 FPS)
+    // -------------------------------------------------------------------------
+
+    const updateFrame = (dt: number) => {
+      elapsed += dt;
+      const nowMs = Date.now();
+      const { player, stations, pendingCoins, activeEvent, moveMode } = propsRef.current;
+      const isVip = isVipActiveAt(player.vipUntil, nowMs);
+      const activeEventType = getActiveEventType(activeEvent, nowMs);
+
+      // 1. Twinkle Cairo evening stars
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        s.gfx.alpha = s.baseAlpha * (0.55 + 0.45 * Math.sin(elapsed * s.speed + s.phase));
+      }
+
+      // 2. Update Stations (selection ring, construction scaffolding, live countdown bars)
+      for (const node of stationNodes.values()) {
+        const st = node.station;
+        const cfg = STATIONS_CONFIG[st.type];
+        const isSelected = localSelectedStationId === st.id;
+        const isBeingMoved = moveMode?.stationId === st.id;
+        node.root.alpha = isBeingMoved ? 0.42 : 1;
+
+        // Selection ring
+        node.selectRing.clear();
+        if (isSelected) {
+          const pulse = 0.65 + 0.35 * Math.sin(elapsed * 5);
+          const { w, h } = cfg.footprint;
+          const localTop = gridToScreen(-w * 0.5, -h * 0.5);
+          const localRight = gridToScreen(w * 0.5, -h * 0.5);
+          const localBottom = gridToScreen(w * 0.5, h * 0.5);
+          const localLeft = gridToScreen(-w * 0.5, h * 0.5);
+          node.selectRing
+            .poly([
+              localTop.x,
+              localTop.y,
+              localRight.x,
+              localRight.y,
+              localBottom.x,
+              localBottom.y,
+              localLeft.x,
+              localLeft.y,
+            ])
+            .fill({ color: 0xfacc15, alpha: 0.16 * pulse })
+            .stroke({ width: 3, color: 0xfde047, alpha: 0.9 * pulse });
+        }
+
+        // Animated construction scaffolding & live upgrade progress bar
+        const upgrading = isStationUpgrading(st, nowMs);
+        node.scaffoldingGfx.clear();
+        if (upgrading) {
+          const pulse = 0.5 + 0.5 * Math.sin(elapsed * 6);
+          const { w, h } = cfg.footprint;
+          const top = gridToScreen(-w * 0.5, -h * 0.5);
+          const right = gridToScreen(w * 0.5, -h * 0.5);
+          const bottom = gridToScreen(w * 0.5, h * 0.5);
+          const left = gridToScreen(-w * 0.5, h * 0.5);
+
+          // Caution amber perimeter
+          node.scaffoldingGfx
+            .poly([top.x, top.y, right.x, right.y, bottom.x, bottom.y, left.x, left.y])
+            .stroke({ width: 2.5, color: 0xf59e0b, alpha: 0.7 + pulse * 0.3 });
+
+          // Scaffolding corner poles & crossbeam
+          const poleH = 42;
+          const poles = [left, right, bottom];
+          for (const p of poles) {
+            node.scaffoldingGfx
+              .moveTo(p.x, p.y)
+              .lineTo(p.x, p.y - poleH)
+              .stroke({ width: 2.5, color: 0xd97706, alpha: 0.9 });
+          }
+          node.scaffoldingGfx
+            .moveTo(left.x, left.y - poleH * 0.65)
+            .lineTo(bottom.x, bottom.y - poleH * 0.65)
+            .lineTo(right.x, right.y - poleH * 0.65)
+            .stroke({ width: 2, color: 0xfbbf24, alpha: 0.85 });
+
+          // Progress bar fill + live countdown text
+          const endMs = st.upgradeEndsAt ? Date.parse(st.upgradeEndsAt) : nowMs;
+          const remainingSec = Math.max(0, (endMs - nowMs) / 1000);
+          const totalSec = Math.max(
+            1,
+            getEffectiveUpgradeDurationSec(st.type, st.targetLevel, isVip),
+          );
+          const pct = Math.max(0.05, Math.min(1, 1 - remainingSec / totalSec));
+
+          node.progressFill.clear();
+          node.progressFill.roundRect(-32, -4, 64 * pct, 8, 4).fill(0x22c55e);
+          node.timerText.text = remainingSec > 0 ? `🔨 ${formatCountdown(remainingSec)}` : '✅ جاهز!';
+          node.progressContainer.visible = true;
+        } else {
+          node.progressContainer.visible = false;
+        }
+      }
+
+      // 3. Pulsing Golden Coin Bubble above cafe_hq when pendingCoins > 0
+      const hqNode = Array.from(stationNodes.values()).find((n) => n.station.type === 'cafe_hq');
+      if (hqNode && pendingCoins > 0) {
+        const bob = Math.sin(elapsed * 4.2) * 5;
+        const bx = hqNode.root.position.x;
+        const by = hqNode.root.position.y - hqNode.visualHeight - 16 + bob;
+        const label = `🪙 +${Math.floor(pendingCoins).toLocaleString('en-US')} جنيه`;
+        if (coinBubbleText.text !== label) {
+          coinBubbleText.text = label;
+        }
+        const bw = Math.max(88, coinBubbleText.width + 22);
+        const bh = 28;
+        const pulse = 1 + Math.sin(elapsed * 5.2) * 0.045;
+
+        coinBubbleBg.clear();
+        coinBubbleBg
+          .roundRect(-bw / 2 - 3, -bh / 2 - 3, bw + 6, bh + 6, 16)
+          .fill({ color: 0xfef08a, alpha: 0.25 });
+        coinBubbleBg
+          .roundRect(-bw / 2, -bh / 2, bw, bh, 14)
+          .fill(0xfacc15)
+          .stroke({ width: 2.2, color: 0x92400e });
+        coinBubbleBg.poly([-6, bh / 2 - 1, 6, bh / 2 - 1, 0, bh / 2 + 7]).fill(0xfacc15);
+
+        coinBubble.position.set(bx, by);
+        coinBubble.scale.set(pulse);
+        coinBubble.visible = true;
+        coinHitZone = { worldX: bx, worldY: by, halfW: bw * 0.6, halfH: bh * 0.8 };
+      } else {
+        coinBubble.visible = false;
+        coinHitZone = null;
+      }
+
+      // 4. Live Interactive Events (power_cut / match_rush / internet_drop / vip_visit)
+      eventHighlightGfx.clear();
+      blackoutGfx.clear();
+
+      if (activeEventType && activeEvent) {
+        const targetStation = findEventTargetStation(stations, activeEventType);
+        const targetNode = targetStation ? stationNodes.get(targetStation.id) : null;
+
+        if (activeEventType === 'power_cut') {
+          // Flickering dark blackout overlay across canvas
+          const flicker = 0.42 + 0.1 * Math.sin(elapsed * 14) + 0.05 * Math.sin(elapsed * 29);
+          blackoutGfx.rect(0, 0, app.screen.width, app.screen.height).fill({
+            color: 0x020617,
+            alpha: flicker,
+          });
+        } else if (activeEventType === 'match_rush') {
+          // Subtle festive emerald stadium shimmer around edges
+          const pulse = 0.07 + 0.04 * Math.sin(elapsed * 5);
+          blackoutGfx.rect(0, 0, app.screen.width, app.screen.height).fill({
+            color: 0x16a34a,
+            alpha: pulse,
+          });
+        }
+
+        if (targetNode && targetStation) {
+          const cfg = STATIONS_CONFIG[targetStation.type];
+          const cx = targetNode.root.position.x;
+          const cy = targetNode.root.position.y;
+          const pulse = 0.55 + 0.45 * Math.sin(elapsed * 7);
+
+          const haloColor =
+            activeEventType === 'power_cut'
+              ? 0xfacc15
+              : activeEventType === 'match_rush'
+                ? 0x22c55e
+                : activeEventType === 'internet_drop'
+                  ? 0x06b6d4
+                  : 0xf59e0b;
+
+          const rx = (cfg.footprint.w + cfg.footprint.h) * 30 * (0.94 + pulse * 0.12);
+          const ry = rx * 0.52;
+          eventHighlightGfx
+            .ellipse(cx, cy + 4, rx, ry)
+            .fill({ color: haloColor, alpha: 0.22 + pulse * 0.16 })
+            .stroke({ width: 3.2, color: haloColor, alpha: 0.95 });
+
+          // Match rush celebratory vertical spotlight cone
+          if (activeEventType === 'match_rush') {
+            eventHighlightGfx
+              .poly([cx - 18, cy - 190, cx + 18, cy - 190, cx + rx * 0.85, cy + 8, cx - rx * 0.85, cy + 8])
+              .fill({ color: 0xfde047, alpha: 0.1 + pulse * 0.08 });
+          }
+
+          // Interactive callout badge above target station
+          const calloutLabel =
+            activeEventType === 'power_cut'
+              ? '⚡ اضغط لتشغيل المولد!'
+              : activeEventType === 'match_rush'
+                ? '⚽ اضغط لمكافأة الماتش!'
+                : activeEventType === 'internet_drop'
+                  ? '📶 اضغط لريستارت الراوتر!'
+                  : `⭐ ${activeEvent.titleAr}`;
+
+          if (eventBubbleText.text !== calloutLabel) {
+            eventBubbleText.text = calloutLabel;
+          }
+
+          const bob = Math.sin(elapsed * 6) * 5;
+          const bx = cx;
+          const by = cy - targetNode.visualHeight - (coinBubble.visible && targetStation.type === 'cafe_hq' ? 50 : 18) + bob;
+          const bw = Math.max(116, eventBubbleText.width + 24);
+          const bh = 30;
+
+          eventBubbleBg.clear();
+          eventBubbleBg
+            .roundRect(-bw / 2, -bh / 2, bw, bh, 15)
+            .fill(activeEventType === 'power_cut' ? 0xd97706 : activeEventType === 'match_rush' ? 0x15803d : 0x0e7490)
+            .stroke({ width: 2.2, color: 0xfef08a });
+          eventBubbleBg
+            .poly([-6, bh / 2 - 1, 6, bh / 2 - 1, 0, bh / 2 + 7])
+            .fill(activeEventType === 'power_cut' ? 0xd97706 : activeEventType === 'match_rush' ? 0x15803d : 0x0e7490);
+
+          eventBubble.position.set(bx, by);
+          eventBubble.visible = true;
+          eventHitZone = { worldX: bx, worldY: by, halfW: bw * 0.65, halfH: bh * 0.9 };
+        } else {
+          eventBubble.visible = false;
+          eventHitZone = null;
+        }
+      } else {
+        eventBubble.visible = false;
+        eventHitZone = null;
+      }
+
+      // 5. Update Egyptian Staff/Customer Agents & Object-Pooled Particles
+      characters.update(dt, navGrid, stations, particles, activeEventType);
+      particles.update(dt, stations, player.neonThemeUnlocked, activeEventType);
+    };
+
+    // -------------------------------------------------------------------------
+    // Tap / Click Hit-Testing (Priority: Place/Move -> Event -> Coins -> Station)
+    // -------------------------------------------------------------------------
+
+    const handleTapAtClient = (clientX: number, clientY: number) => {
+      const worldPt = clientToWorld(clientX, clientY);
+      const { gx, gy } = screenToGridInt(worldPt.x, worldPt.y);
+      const {
+        placementMode,
+        moveMode,
+        stations,
+        pendingCoins,
+        activeEvent,
+        onPlaceAt,
+        onMoveTo,
+        onCollectCoins,
+        onResolveEvent,
+        onSelectStation,
+      } = propsRef.current;
+
+      // 1. Placement mode
+      if (placementMode) {
+        if (isInsideMap(gx, gy)) {
+          ghostTile = { gx, gy };
+          refreshGhostPreview();
+          const check = isGridPlacementValid(
+            stations,
+            placementMode.stationType,
+            gx,
+            gy,
+            currentBounds,
+          );
+          if (check.valid) {
+            const cfg = STATIONS_CONFIG[placementMode.stationType];
+            const center = getFootprintCenterScreen(gx, gy, cfg.footprint.w, cfg.footprint.h);
+            particles.spawnBuildBurst(center.x, center.y);
+            onPlaceAt(gx, gy);
+          } else {
+            particles.spawnFloatingText(worldPt.x, worldPt.y - 14, '❌ مكان غير متاح', 0xf87171);
+          }
+        }
+        return;
+      }
+
+      // 2. Move mode
+      if (moveMode) {
+        const moving = stations.find((s) => s.id === moveMode.stationId);
+        if (moving && isInsideMap(gx, gy)) {
+          ghostTile = { gx, gy };
+          refreshGhostPreview();
+          const check = isGridPlacementValid(
+            stations,
+            moving.type,
+            gx,
+            gy,
+            currentBounds,
+            moving.id,
+          );
+          if (check.valid) {
+            const cfg = STATIONS_CONFIG[moving.type];
+            const center = getFootprintCenterScreen(gx, gy, cfg.footprint.w, cfg.footprint.h);
+            particles.spawnBuildBurst(center.x, center.y);
+            onMoveTo(moving.id, gx, gy);
+          } else {
+            particles.spawnFloatingText(worldPt.x, worldPt.y - 14, '❌ مكان غير متاح', 0xf87171);
+          }
+        }
+        return;
+      }
+
+      // 3. Active Live Event callout or highlighted target station
+      const activeEventType = getActiveEventType(activeEvent, Date.now());
+      if (activeEventType) {
+        const hitEventPill =
+          eventHitZone !== null &&
+          Math.abs(worldPt.x - eventHitZone.worldX) <= eventHitZone.halfW &&
+          Math.abs(worldPt.y - eventHitZone.worldY) <= eventHitZone.halfH;
+
+        const targetStation = findEventTargetStation(stations, activeEventType);
+        const hitEventStation = targetStation ? doesPointHitStation(worldPt.x, worldPt.y, gx, gy, targetStation) : false;
+
+        if (hitEventPill || hitEventStation) {
+          const targetNode = targetStation ? stationNodes.get(targetStation.id) : null;
+          const fxX = targetNode ? targetNode.root.position.x : worldPt.x;
+          const fxY = targetNode ? targetNode.root.position.y - 32 : worldPt.y;
+          if (activeEventType === 'power_cut') {
+            particles.spawnSparkBurst(fxX, fxY);
+          } else if (activeEventType === 'match_rush') {
+            particles.spawnMatchConfetti(fxX, fxY);
+          } else {
+            particles.spawnCoinBurst(fxX, fxY, undefined, 14);
+          }
+          onResolveEvent();
+          return;
+        }
+      }
+
+      // 4. Floating Golden Coin Collect Bubble over cafe_hq
+      if (pendingCoins > 0 && coinHitZone) {
+        if (
+          Math.abs(worldPt.x - coinHitZone.worldX) <= coinHitZone.halfW &&
+          Math.abs(worldPt.y - coinHitZone.worldY) <= coinHitZone.halfH
+        ) {
+          particles.spawnCoinBurst(coinHitZone.worldX, coinHitZone.worldY + 12, pendingCoins, 16);
+          onCollectCoins();
+          return;
+        }
+      }
+
+      // 5. Hit-test placed stations (front-to-back depth order for intuitive sprite tapping!)
+      const sortedNodes = Array.from(stationNodes.values()).sort(
+        (a, b) => b.root.zIndex - a.root.zIndex,
+      );
+      for (const node of sortedNodes) {
+        if (doesPointHitStation(worldPt.x, worldPt.y, gx, gy, node.station, node.visualHeight)) {
+          // If tapping cafe_hq directly while coins are ready and it's already selected, collect!
+          localSelectedStationId = node.station.id;
+          onSelectStation(node.station);
+          return;
+        }
+      }
+
+      // 6. Tapped empty floor -> deselect
+      localSelectedStationId = null;
+      onSelectStation(null);
+    };
+
+    const doesPointHitStation = (
+      wx: number,
+      wy: number,
+      gx: number,
+      gy: number,
+      st: PlacedStation,
+      visualHeight = 74,
+    ): boolean => {
+      const cfg = STATIONS_CONFIG[st.type];
+      const { w, h } = cfg.footprint;
+      // Direct isometric footprint cell check
+      if (gx >= st.x && gx < st.x + w && gy >= st.y && gy < st.y + h) {
+        return true;
+      }
+      // Upper visual bounding box check (for tapping roofs/screens of tall stations)
+      const center = getFootprintCenterScreen(st.x, st.y, w, h);
+      const halfSpanX = (w + h) * HALF_TILE_W * 0.44;
+      return (
+        Math.abs(wx - center.x) <= halfSpanX &&
+        wy <= center.y + (w + h) * HALF_TILE_H * 0.35 &&
+        wy >= center.y - visualHeight * 0.82
+      );
+    };
+
+    // -------------------------------------------------------------------------
+    // Pointer Pan, Pinch Zoom, Wheel Zoom & Placement Hover
+    // -------------------------------------------------------------------------
+
+    const activePointers = new Map<number, { x: number; y: number }>();
+    let dragPointerId: number | null = null;
+    let dragStartClient = { x: 0, y: 0 };
+    let dragStartCamera = { x: 0, y: 0 };
+    let movedBeyondTap = false;
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1;
+    let pinchWorldAnchor = { x: 0, y: 0 };
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (!initialized) return;
+      app.canvas.setPointerCapture?.(e.pointerId);
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 1) {
+        dragPointerId = e.pointerId;
+        dragStartClient = { x: e.clientX, y: e.clientY };
+        dragStartCamera = { x: camera.x, y: camera.y };
+        movedBeyondTap = false;
+      } else if (activePointers.size === 2) {
+        movedBeyondTap = true;
+        dragPointerId = null;
+        const pts = Array.from(activePointers.values());
+        pinchStartDist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        pinchStartZoom = camera.zoom;
+        const midX = (pts[0].x + pts[1].x) * 0.5;
+        const midY = (pts[0].y + pts[1].y) * 0.5;
+        pinchWorldAnchor = clientToWorld(midX, midY);
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (!initialized) return;
+
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      if (activePointers.size === 2) {
+        const pts = Array.from(activePointers.values());
+        const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, pinchStartZoom * (dist / pinchStartDist)));
+        const rect = app.canvas.getBoundingClientRect();
+        const midSx = (pts[0].x + pts[1].x) * 0.5 - rect.left;
+        const midSy = (pts[0].y + pts[1].y) * 0.5 - rect.top;
+
+        camera.zoom = newZoom;
+        camera.x = midSx - pinchWorldAnchor.x * newZoom;
+        camera.y = midSy - pinchWorldAnchor.y * newZoom;
+        clampCamera(app.screen.width, app.screen.height);
+        applyCameraTransform();
+        return;
+      }
+
+      if (dragPointerId === e.pointerId) {
+        const dx = e.clientX - dragStartClient.x;
+        const dy = e.clientY - dragStartClient.y;
+        if (!movedBeyondTap && Math.hypot(dx, dy) > 8) {
+          movedBeyondTap = true;
+        }
+        if (movedBeyondTap) {
+          camera.x = dragStartCamera.x + dx;
+          camera.y = dragStartCamera.y + dy;
+          clampCamera(app.screen.width, app.screen.height);
+          applyCameraTransform();
+        }
+        return;
+      }
+
+      // Desktop hover updates placement/move ghost tile smoothly
+      if (propsRef.current.placementMode || propsRef.current.moveMode) {
+        const worldPt = clientToWorld(e.clientX, e.clientY);
+        const tile = screenToGridInt(worldPt.x, worldPt.y);
+        if (isInsideMap(tile.gx, tile.gy)) {
+          if (!ghostTile || ghostTile.gx !== tile.gx || ghostTile.gy !== tile.gy) {
+            ghostTile = tile;
+            refreshGhostPreview();
+          }
+        }
+      }
+    };
+
+    const onPointerUpOrCancel = (e: PointerEvent) => {
+      if (!initialized) return;
+      const wasDragPointer = dragPointerId === e.pointerId;
+      activePointers.delete(e.pointerId);
+
+      if (wasDragPointer) {
+        dragPointerId = null;
+        if (!movedBeyondTap && e.type === 'pointerup') {
+          handleTapAtClient(e.clientX, e.clientY);
+        }
+      }
+
+      if (activePointers.size === 1) {
+        // Smooth handoff back to 1-finger pan after lifting one finger from pinch
+        const [remId, pt] = Array.from(activePointers.entries())[0];
+        dragPointerId = remId;
+        dragStartClient = { x: pt.x, y: pt.y };
+        dragStartCamera = { x: camera.x, y: camera.y };
+        movedBeyondTap = true;
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      if (!initialized) return;
+      e.preventDefault();
+      const rect = app.canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const beforeWorld = {
+        x: (sx - camera.x) / camera.zoom,
+        y: (sy - camera.y) / camera.zoom,
+      };
+      const zoomFactor = e.deltaY < 0 ? 1.1 : 0.91;
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, camera.zoom * zoomFactor));
+      camera.zoom = nextZoom;
+      camera.x = sx - beforeWorld.x * nextZoom;
+      camera.y = sy - beforeWorld.y * nextZoom;
+      clampCamera(app.screen.width, app.screen.height);
+      applyCameraTransform();
+    };
+
+    // Pause ticker when browser tab is backgrounded to preserve mobile battery
+    const onVisibilityChange = () => {
+      if (!initialized) return;
+      if (document.hidden) {
+        app.ticker.stop();
+      } else {
+        app.ticker.start();
+      }
+    };
+
+    const onResize = () => {
+      if (!initialized || disposed) return;
+      if (!camera.initialized) {
+        centerCameraOnCafe(app.screen.width, app.screen.height);
+      } else {
+        clampCamera(app.screen.width, app.screen.height);
+        applyCameraTransform();
+      }
+    };
+
+    // -------------------------------------------------------------------------
+    // Async PixiJS v8 Initialization (StrictMode-Safe)
+    // -------------------------------------------------------------------------
+
+    let unsubAssets: (() => void) | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+
+    (async () => {
+      try {
+        await app.init({
+          preference: 'webgl',
+          backgroundAlpha: 0,
+          antialias: true,
+          autoDensity: true,
+          resolution: Math.min(window.devicePixelRatio || 1, 2),
+          resizeTo: container,
+        });
+      } catch {
+        // Fallback init without explicit webgl preference if device restricts context options
+        if (disposed) return;
+        await app.init({
+          backgroundAlpha: 0,
+          antialias: true,
+          autoDensity: true,
+          resolution: Math.min(window.devicePixelRatio || 1, 2),
+          resizeTo: container,
+        });
+      }
+
+      if (disposed) {
+        app.destroy(true, { children: true });
+        return;
+      }
+
+      initialized = true;
+      app.canvas.style.display = 'block';
+      app.canvas.style.width = '100%';
+      app.canvas.style.height = '100%';
+      app.canvas.style.touchAction = 'none';
+      container.innerHTML = '';
+      container.appendChild(app.canvas);
+
+      // Populate twinkling Cairo evening stars
+      for (let i = 0; i < 36; i++) {
+        const star = new Graphics();
+        const r = i % 5 === 0 ? 2 : 1.2;
+        star.circle(0, 0, r).fill(i % 4 === 0 ? 0xfef08a : 0xe0f2fe);
+        star.position.set(
+          Math.random() * Math.max(app.screen.width, 1200),
+          Math.random() * Math.max(app.screen.height * 0.55, 420),
+        );
+        skyStarsLayer.addChild(star);
+        stars.push({
+          gfx: star,
+          phase: Math.random() * Math.PI * 2,
+          speed: 1.2 + Math.random() * 2.2,
+          baseAlpha: 0.25 + Math.random() * 0.55,
+        });
+      }
+
+      // Assemble stage hierarchy
+      world.addChild(
+        floorLayer,
+        particles.underLayer,
+        ghostLayer,
+        entityLayer,
+        particles.overLayer,
+        calloutLayer,
+      );
+      app.stage.addChild(skyStarsLayer, world, screenEventLayer);
+
+      // Center camera on the 16x16 café
+      centerCameraOnCafe(app.screen.width, app.screen.height);
+
+      // Sync initial React state into Pixi world
+      syncWorldFromProps();
+
+      // Kick off runtime sprite manifest load & hot-upgrade visuals once ready
+      unsubAssets = gameAssets.subscribe(() => {
+        if (disposed) return;
+        lastFloorSignature = '';
+        syncWorldFromProps();
+        characters.refreshVisuals();
+      });
+      void gameAssets.loadAll();
+
+      // Attach pointer, wheel, visibility, and resize listeners
+      const canvas = app.canvas;
+      canvas.addEventListener('pointerdown', onPointerDown);
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUpOrCancel);
+      window.addEventListener('pointercancel', onPointerUpOrCancel);
+      canvas.addEventListener('wheel', onWheel, { passive: false });
+      document.addEventListener('visibilitychange', onVisibilityChange);
+
+      if (typeof ResizeObserver !== 'undefined') {
+        resizeObserver = new ResizeObserver(() => onResize());
+        resizeObserver.observe(container);
+      }
+
+      // Main 60 FPS ticker
+      app.ticker.add((ticker) => {
+        if (disposed) return;
+        const dt = Math.min(ticker.deltaMS / 1000, 0.1);
+        updateFrame(dt);
+      });
+    })();
+
+    return () => {
+      disposed = true;
+      syncWorldRef.current = null;
+      unsubAssets?.();
+      resizeObserver?.disconnect();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUpOrCancel);
+      window.removeEventListener('pointercancel', onPointerUpOrCancel);
+
+      if (initialized) {
+        const canvas = app.canvas;
+        canvas.removeEventListener('pointerdown', onPointerDown);
+        canvas.removeEventListener('wheel', onWheel);
+        characters.destroy();
+        particles.destroy();
+        stationNodes.clear();
+        app.destroy(true, { children: true });
+      }
+    };
+  }, []);
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative h-full w-full select-none overflow-hidden"
+      style={{
+        touchAction: 'none',
+        background:
+          'radial-gradient(circle at 22% 28%, rgba(245, 158, 11, 0.20) 0%, transparent 46%), ' +
+          'radial-gradient(circle at 78% 26%, rgba(6, 182, 212, 0.22) 0%, transparent 48%), ' +
+          'linear-gradient(170deg, #090d1f 0%, #151434 45%, #231637 78%, #2e192a 100%)',
+      }}
+      aria-label="خريطة القهوة والسايبر التفاعلية"
+    />
+  );
+};
+
+export default AhwaCyberCanvas;

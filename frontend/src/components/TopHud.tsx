@@ -1,0 +1,187 @@
+import React from 'react';
+import {
+  Coins,
+  Crown,
+  Download,
+  Flame,
+  Gem,
+  Hammer,
+  LogOut,
+  Plus,
+  Shield,
+  Trophy,
+  Zap,
+} from 'lucide-react';
+import { GOVERNORATES_MAP } from '@shared/gameConfig';
+import { useGameStore } from '../store/useGameStore';
+import { formatCompactNumber } from '../utils/format';
+
+export const TopHud: React.FC = () => {
+  const player = useGameStore((s) => s.player);
+  const computed = useGameStore((s) => s.computed);
+  const pendingCoins = useGameStore((s) => s.pendingCoins);
+  const busyAction = useGameStore((s) => s.busyAction);
+  const collectCoins = useGameStore((s) => s.collectCoins);
+  const openModal = useGameStore((s) => s.openModal);
+  const logout = useGameStore((s) => s.logout);
+
+  if (!player || !computed) return null;
+
+  const gov = GOVERNORATES_MAP[player.governorate];
+  const registerPct =
+    computed.registerCap > 0
+      ? Math.min(100, Math.round((pendingCoins / computed.registerCap) * 100))
+      : 0;
+
+  return (
+    <header className="pointer-events-none fixed inset-x-0 top-0 z-30 px-2.5 sm:px-4 safe-top">
+      <div className="mx-auto flex max-w-4xl flex-col gap-1.5">
+        {/* Row 1: Café identity + Utility buttons */}
+        <div className="pointer-events-auto flex items-center justify-between gap-2">
+          {/* Café Identity Pill */}
+          <div className="glass-panel flex items-center gap-2 rounded-2xl border border-amber-400/35 px-2.5 py-1.5 shadow-lg min-w-0">
+            <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 text-slate-950 font-black text-xs shadow">
+              <span>{computed.hqLevel}</span>
+              <Crown className="absolute -top-2 -right-1.5 h-3.5 w-3.5 text-yellow-300 drop-shadow" />
+            </div>
+            <div className="min-w-0 leading-tight">
+              <div className="flex items-center gap-1.5">
+                <span className="truncate max-w-[125px] sm:max-w-[200px] text-xs sm:text-sm font-black text-white">
+                  {player.username}
+                </span>
+                {player.vipGoldBadge && (
+                  <span className="rounded-md bg-gradient-to-l from-amber-300 to-yellow-500 px-1.5 py-0.5 text-[9px] font-black text-slate-950">
+                    VIP
+                  </span>
+                )}
+              </div>
+              <div className="mt-0.5 flex items-center gap-1.5 text-[10px] font-bold text-slate-300">
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.2 text-[10px] font-extrabold text-white"
+                  style={{
+                    backgroundColor: `${gov?.badgeColor ?? '#f59e0b'}33`,
+                    border: `1px solid ${gov?.badgeColor ?? '#f59e0b'}88`,
+                  }}
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: gov?.badgeColor ?? '#f59e0b' }}
+                  />
+                  {gov?.nameAr ?? player.governorate}
+                </span>
+                <span className="text-amber-300">+{formatCompactNumber(computed.coinsPerMin)}/د</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Quick Utility Buttons (Install, Admin, Logout) */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => openModal('install')}
+              title="تثبيت التطبيق"
+              className="glass-panel flex items-center gap-1 rounded-xl border border-cyan-400/35 px-2.5 py-1.5 text-[11px] font-extrabold text-cyan-200 hover:border-cyan-300 active:scale-95 transition"
+            >
+              <Download className="h-3.5 w-3.5 text-cyan-300" />
+              <span className="hidden sm:inline">تثبيت</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openModal('admin')}
+              title="لوحة إدارة المالك"
+              className="glass-panel flex items-center gap-1 rounded-xl border border-violet-400/35 px-2.5 py-1.5 text-[11px] font-extrabold text-violet-200 hover:border-violet-300 active:scale-95 transition"
+            >
+              <Shield className="h-3.5 w-3.5 text-violet-300" />
+              <span className="hidden sm:inline">الإدارة</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => logout(false)}
+              title="تسجيل الخروج"
+              className="glass-panel flex items-center justify-center rounded-xl border border-slate-700/80 p-1.5 text-slate-300 hover:border-rose-400/50 hover:text-rose-300 active:scale-95 transition"
+              aria-label="تسجيل الخروج"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Row 2: Main Resources (Coins + Quick Collect, Gems, Builders) */}
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+          {/* Coins + Quick Collect */}
+          <div className="glass-panel flex items-center gap-2 rounded-2xl border border-amber-400/40 px-2.5 py-1.5 shadow-md">
+            <div className="flex items-center gap-1.5">
+              <Coins className="h-4 w-4 text-amber-400 shrink-0" />
+              <div className="leading-none">
+                <div className="text-xs sm:text-sm font-black text-amber-200 tabular-nums">
+                  {formatCompactNumber(player.coins)}
+                </div>
+                <div className="text-[9px] font-bold text-amber-400/80">جنيه</div>
+              </div>
+            </div>
+
+            {pendingCoins > 0 && (
+              <button
+                type="button"
+                onClick={() => void collectCoins()}
+                disabled={busyAction === 'collect'}
+                className="clash-btn-emerald relative overflow-hidden rounded-xl px-2.5 py-1 text-[11px] font-black text-slate-950 flex items-center gap-1 animate-pulse hover:animate-none disabled:opacity-60"
+              >
+                <span>تحصيل</span>
+                <span className="tabular-nums">+{formatCompactNumber(pendingCoins)}</span>
+                {registerPct >= 95 && <span className="text-[9px]">(مليان!)</span>}
+              </button>
+            )}
+          </div>
+
+          {/* Gems */}
+          <button
+            type="button"
+            onClick={() => openModal('shop')}
+            className="glass-panel flex items-center gap-1.5 rounded-2xl border border-fuchsia-400/40 px-2.5 py-1.5 shadow-md hover:border-fuchsia-300 active:scale-95 transition"
+          >
+            <Gem className="h-4 w-4 text-fuchsia-400 shrink-0" />
+            <span className="text-xs sm:text-sm font-black text-fuchsia-100 tabular-nums">
+              {formatCompactNumber(player.gems)}
+            </span>
+            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-fuchsia-500/80 text-white">
+              <Plus className="h-3 w-3" />
+            </span>
+          </button>
+
+          {/* Builders */}
+          <div
+            title="الصنايعية المتاحين للبناء والتطوير"
+            className="glass-panel flex items-center gap-1.5 rounded-2xl border border-orange-400/35 px-2.5 py-1.5 shadow-md"
+          >
+            <Hammer className="h-3.5 w-3.5 text-orange-300 shrink-0" />
+            <span className="text-xs font-black text-orange-100 tabular-nums">
+              {computed.builderSlots - computed.activeBuildersUsed}/{computed.builderSlots}
+            </span>
+            <span className="hidden xs:inline text-[10px] font-bold text-orange-300/80">
+              صنايعي
+            </span>
+          </div>
+
+          {/* Trophies, Vibe & Esports Power compact stats */}
+          <div className="glass-panel flex items-center gap-2.5 rounded-2xl border border-slate-700/70 px-2.5 py-1.5 text-[11px] font-extrabold shadow-md">
+            <span className="flex items-center gap-1 text-yellow-300" title="الكؤوس">
+              <Trophy className="h-3.5 w-3.5 shrink-0" />
+              <span className="tabular-nums">{formatCompactNumber(player.trophies)}</span>
+            </span>
+            <span className="h-3 w-px bg-slate-700" />
+            <span className="flex items-center gap-1 text-amber-300" title="مزاج القهوة">
+              <Flame className="h-3.5 w-3.5 shrink-0" />
+              <span className="tabular-nums">{formatCompactNumber(computed.vibe)}</span>
+            </span>
+            <span className="h-3 w-px bg-slate-700" />
+            <span className="flex items-center gap-1 text-cyan-300" title="قوة السايبر">
+              <Zap className="h-3.5 w-3.5 shrink-0" />
+              <span className="tabular-nums">{formatCompactNumber(computed.esportsPower)}</span>
+            </span>
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+};

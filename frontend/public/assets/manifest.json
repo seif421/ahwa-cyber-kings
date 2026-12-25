@@ -1,0 +1,128 @@
+{
+  "floor_ahwa": {
+    "url": "/assets/sprites/floor_ahwa.webp",
+    "width": 256,
+    "height": 256,
+    "anchorX": 0.5,
+    "anchorY": 0.5
+  },
+  "floor_cyber": {
+    "url": "/assets/sprites/floor_cyber.webp",
+    "width": 256,
+    "height": 256,
+    "anchorX": 0.5,
+    "anchorY": 0.5
+  },
+  "cafe_hq": {
+    "url": "/assets/sprites/cafe_hq.webp",
+    "width": 256,
+    "height": 256,
+    "anchorX": 0.5,
+    "anchorY": 0.78
+  },
+  "tea_bar": {
+    "url": "/assets/sprites/tea_bar.webp",
+    "width": 256,
+    "height": 256,
+    "anchorX": 0.5,
+    "anchorY": 0.78
+  },
+  "shisha_station": {
+    "url": "/assets/sprites/shisha_station.webp",
+    "width": 256,
+    "height": 256,
+    "anchorX": 0.5,
+    "anchorY": 0.78
+  },
+  "domino_table": {
+    "url": "/assets/sprites/domino_table.webp",
+    "width": 256,
+    "height": 256,
+    "anchorX": 0.5,
+    "anchorY": 0.78
+  },
+  "match_tv": {
+    "url": "/assets/sprites/match_tv.webp",
+    "width": 256,
+    "height": 256,
+    "anchorX": 0.5,
+    "anchorY": 0.78
+  },
+  "gaming_pc": {
+    "url": "/assets/sprites/gaming_pc.webp",
+    "width": 256,
+    "height": 256,
+    "anchorX": 0.5,
+    "anchorY": 0.78
+  },
+  "ps5_booth": {
+    "url": "/assets/sprites/ps5_booth.webp",
+    "width": 256,
+    "height": 256,
+    "anchorX": 0.5,
+    "anchorY": 0.78
+  },
+  "fiber_router": {
+    "url": "/assets/sprites/fiber_router.webp",
+    "width": 256,
+    "height": 256,
+    "anchorX": 0.5,
+    "anchorY": 0.8
+  },
+  "ac_generator": {
+    "url": "/assets/sprites/ac_generator.webp",
+    "width": 256,
+    "height": 256,
+    "anchorX": 0.5,
+    "anchorY": 0.78
+  },
+  "char_hanafy": {
+    "url": "/assets/sprites/char_hanafy.webp",
+    "width": 160,
+    "height": 160,
+    "anchorX": 0.5,
+    "anchorY": 0.9
+  },
+  "char_abdo": {
+    "url": "/assets/sprites/char_abdo.webp",
+    "width": 160,
+    "height": 160,
+    "anchorX": 0.5,
+    "anchorY": 0.9
+  },
+  "char_tamer": {
+    "url": "/assets/sprites/char_tamer.webp",
+    "width": 160,
+    "height": 160,
+    "anchorX": 0.5,
+    "anchorY": 0.9
+  },
+  "char_belya": {
+    "url": "/assets/sprites/char_belya.webp",
+    "width": 160,
+    "height": 160,
+    "anchorX": 0.5,
+    "anchorY": 0.9
+  },
+  "char_customer_ahwa": {
+    "url": "/assets/sprites/char_customer_ahwa.webp",
+    "width": 160,
+    "height": 160,
+    "anchorX": 0.5,
+    "anchorY": 0.9
+  },
+  "char_customer_gamer": {
+    "url": "/assets/sprites/char_customer_gamer.webp",
+    "width": 160,
+    "height": 160,
+    "anchorX": 0.5,
+    "anchorY": 0.9
+  },
+  "app_icon": {
+    "url": "/assets/sprites/app_icon.webp",
+    "width": 512,
+    "height": 512,
+    "anchorX": 0.5,
+    "anchorY": 0.5
+  }
+}

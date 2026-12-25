@@ -1,0 +1,23 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+
+# Mobile / Capacitor generated artifacts & signing secrets
+mobile/android/
+mobile/ios/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Temporary test & verification artifacts
+playwright-report/
+test-results/
+tmp/
+*.tmp

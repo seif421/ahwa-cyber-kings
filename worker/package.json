@@ -1,0 +1,27 @@
+{
+  "name": "@ahwa/worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8787 --ip 0.0.0.0",
+    "deploy": "wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply ahwa-cyber-kings-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply ahwa-cyber-kings-db --remote",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ahwa/shared": "file:../shared",
+    "hono": "^4.6.15"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20241218.0",
+    "typescript": "^5.7.2",
+    "wrangler": "^3.99.0"
+  },
+  "allowScripts": {
+    "esbuild@0.17.19": true,
+    "workerd@1.20250718.0": true
+  }
+}

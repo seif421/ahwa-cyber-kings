@@ -1,0 +1,17 @@
+{
+  "name": "ahwa-cyber-kings",
+  "version": "1.0.0",
+  "private": true,
+  "description": "قهوة وسايبر (Ahwa & Cyber Kings) — Egyptian Café & Esports Cyber Tycoon",
+  "scripts": {
+    "install:all": "npm --prefix frontend install && npm --prefix worker install",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "dev:worker": "npm --prefix worker run dev",
+    "build:frontend": "npm --prefix frontend run build",
+    "build:worker": "npm --prefix worker run build",
+    "typecheck:shared": "frontend/node_modules/.bin/tsc -p shared/tsconfig.json --noEmit",
+    "typecheck:frontend": "npm --prefix frontend run typecheck",
+    "typecheck:worker": "npm --prefix worker run typecheck",
+    "typecheck": "npm run typecheck:shared && npm run typecheck:frontend && npm run typecheck:worker"
+  }
+}

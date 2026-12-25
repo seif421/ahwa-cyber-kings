@@ -1,0 +1,887 @@
+// =============================================================================
+// "قهوة وسايبر" (Ahwa & Cyber Kings) — Shared Game Balance Config & Helpers
+// Single source of truth for both `frontend/` and `worker/`.
+// =============================================================================
+
+import type {
+  CharacterConfig,
+  CharacterId,
+  ComputedEmpireStats,
+  GovernorateConfig,
+  GovernorateId,
+  GridBounds,
+  PaymentSkuConfig,
+  PlacedStation,
+  SkuId,
+  StationConfig,
+  StationLevel,
+  StationType,
+  ZoneType,
+} from './types.js';
+
+// -----------------------------------------------------------------------------
+// 1. Validation & Core Game Constants
+// -----------------------------------------------------------------------------
+
+/** Egyptian mobile phone format: 010 / 011 / 012 / 015 followed by 8 digits */
+export const EGYPT_PHONE_REGEX = /^01[0125][0-9]{8}$/;
+
+export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/** Arabic or Latin letters, numbers, underscores, spaces (3–24 chars) */
+export const USERNAME_REGEX = /^[\p{L}\p{N}_\- ]{3,24}$/u;
+
+export const GRID_SIZE = 16;
+export const AHWA_ZONE_MAX_X = 7; // x: 0..7 is Ahwa Zone, x: 8..15 is Cyber Zone
+
+export const STARTING_RESOURCES = {
+  coins: 650,
+  gems: 35,
+  trophies: 100,
+  builderSlots: 1,
+  instantSpeedups: 0,
+} as const;
+
+export const VIP_BONUSES = {
+  upgradeTimeReductionPct: 20,
+  offlineCashBonusPct: 30,
+} as const;
+
+export const PVP_CONFIG = {
+  maxDailyRaids: 10,
+  raidCooldownSec: 120,
+  winTrophiesBase: 24,
+  lossTrophiesBase: -12,
+  shieldDurationAfterLossSec: 3600,
+  minLootCoins: 120,
+  maxLootCoins: 4500,
+} as const;
+
+export const OTP_CONFIG = {
+  length: 6,
+  expiresInSec: 300,
+  maxAttempts: 5,
+} as const;
+
+export const PAYMENT_CHANNELS = {
+  instapay: {
+    destinationHandle: 'ahwacyber@instapay',
+    recipientNameAr: 'قهوة وسايبر كينجز',
+    notesAr: 'حوّل المبلغ بالظبط على عنوان إنستاباي واكتب كود الطلب في الملاحظات ثم ارفع سكرين شوت الإيصال.',
+  },
+  vodafone_cash: {
+    destinationHandle: '01099887766',
+    recipientNameAr: 'محفظة قهوة وسايبر',
+    notesAr: 'حوّل المبلغ على رقم فودافون كاش واكتب الرقم المحوّل منه أو رقم العملية وارفع صورة الإيصال.',
+  },
+} as const;
+
+// -----------------------------------------------------------------------------
+// 2. Egyptian Governorates (14 Governorates)
+// -----------------------------------------------------------------------------
+
+export const GOVERNORATES: GovernorateConfig[] = [
+  {
+    id: 'cairo',
+    nameAr: 'القاهرة',
+    nameEn: 'Cairo',
+    taglineAr: 'قلب المحروسة والقهوة السهرانة',
+    badgeColor: '#F59E0B',
+  },
+  {
+    id: 'alexandria',
+    nameAr: 'الإسكندرية',
+    nameEn: 'Alexandria',
+    taglineAr: 'عروس البحر وملوك البلايستيشن',
+    badgeColor: '#0EA5E9',
+  },
+  {
+    id: 'giza',
+    nameAr: 'الجيزة',
+    nameEn: 'Giza',
+    taglineAr: 'الهرم والفيصل وأقوى سايبر',
+    badgeColor: '#D97706',
+  },
+  {
+    id: 'mansoura',
+    nameAr: 'المنصورة',
+    nameEn: 'Mansoura',
+    taglineAr: 'شياكة الدلتا وأساطير الجيمنج',
+    badgeColor: '#10B981',
+  },
+  {
+    id: 'tanta',
+    nameAr: 'طنطا',
+    nameEn: 'Tanta',
+    taglineAr: 'ملوك الدومينو والقهوة المظبوط',
+    badgeColor: '#8B5CF6',
+  },
+  {
+    id: 'asyut',
+    nameAr: 'أسيوط',
+    nameEn: 'Asyut',
+    taglineAr: 'صعيد الجدعنة والفريمات العالية',
+    badgeColor: '#EF4444',
+  },
+  {
+    id: 'port_said',
+    nameAr: 'بورسعيد',
+    nameEn: 'Port Said',
+    taglineAr: 'المدينة الباسلة وأسياد الماتشات',
+    badgeColor: '#06B6D4',
+  },
+  {
+    id: 'suez',
+    nameAr: 'السويس',
+    nameEn: 'Suez',
+    taglineAr: 'القنال والصحبة الحلوة',
+    badgeColor: '#3B82F6',
+  },
+  {
+    id: 'sharqia',
+    nameAr: 'الشرقية',
+    nameEn: 'Sharqia',
+    taglineAr: 'أهل الكرم والشاي بالنعناع',
+    badgeColor: '#22C55E',
+  },
+  {
+    id: 'dakahlia',
+    nameAr: 'الدقهلية',
+    nameEn: 'Dakahlia',
+    taglineAr: 'أبطال البطولات والرانك الأول',
+    badgeColor: '#14B8A6',
+  },
+  {
+    id: 'qalyubia',
+    nameAr: 'القليوبية',
+    nameEn: 'Qalyubia',
+    taglineAr: 'الليلة سهرة للصبح',
+    badgeColor: '#EC4899',
+  },
+  {
+    id: 'sohag',
+    nameAr: 'سوهاج',
+    nameEn: 'Sohag',
+    taglineAr: 'أجدع زباين وأقوى تحديات',
+    badgeColor: '#F97316',
+  },
+  {
+    id: 'ismailia',
+    nameAr: 'الإسماعيلية',
+    nameEn: 'Ismailia',
+    taglineAr: 'المانجا والروْقان واللعب النظيف',
+    badgeColor: '#84CC16',
+  },
+  {
+    id: 'aswan',
+    nameAr: 'أسوان',
+    nameEn: 'Aswan',
+    taglineAr: 'الدفء النوبي وأحلى قعدة',
+    badgeColor: '#EAB308',
+  },
+];
+
+export const GOVERNORATES_MAP: Record<GovernorateId, GovernorateConfig> = GOVERNORATES.reduce(
+  (acc, gov) => {
+    acc[gov.id] = gov;
+    return acc;
+  },
+  {} as Record<GovernorateId, GovernorateConfig>,
+);
+
+// -----------------------------------------------------------------------------
+// 3. Stations Catalog (HQ + 4 Ahwa Zone + 4 Cyber Zone, Levels 1–5)
+// -----------------------------------------------------------------------------
+
+export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
+  // ---- HQ ----
+  cafe_hq: {
+    id: 'cafe_hq',
+    nameAr: 'خزنة المعلم',
+    nameEn: "Master's HQ & Safe",
+    descriptionAr: 'قلب القهوة والسايبر — تطويرها يفتح مساحات جديدة ويزود سعة الخزنة والزباين.',
+    zone: 'hq',
+    footprint: { w: 2, h: 2 },
+    unlockHqLevel: 1,
+    maxCountByHqLevel: [1, 1, 1, 1, 1],
+    spriteKey: 'cafe_hq',
+    levels: [
+      {
+        level: 1,
+        costCoins: 0,
+        upgradeDurationSec: 0,
+        coinsPerMin: 20,
+        vibeBonus: 15,
+        esportsPower: 10,
+        customerCapBonus: 6,
+        registerCapBonus: 1500,
+        unlockedGridSpan: 8,
+      },
+      {
+        level: 2,
+        costCoins: 750,
+        upgradeDurationSec: 45,
+        coinsPerMin: 40,
+        vibeBonus: 35,
+        esportsPower: 25,
+        customerCapBonus: 10,
+        registerCapBonus: 4000,
+        unlockedGridSpan: 10,
+      },
+      {
+        level: 3,
+        costCoins: 2400,
+        upgradeDurationSec: 120,
+        coinsPerMin: 75,
+        vibeBonus: 70,
+        esportsPower: 55,
+        customerCapBonus: 15,
+        registerCapBonus: 10000,
+        unlockedGridSpan: 12,
+      },
+      {
+        level: 4,
+        costCoins: 6500,
+        upgradeDurationSec: 300,
+        coinsPerMin: 140,
+        vibeBonus: 130,
+        esportsPower: 110,
+        customerCapBonus: 22,
+        registerCapBonus: 24000,
+        unlockedGridSpan: 14,
+      },
+      {
+        level: 5,
+        costCoins: 16000,
+        upgradeDurationSec: 900,
+        coinsPerMin: 260,
+        vibeBonus: 230,
+        esportsPower: 200,
+        customerCapBonus: 32,
+        registerCapBonus: 60000,
+        unlockedGridSpan: 16,
+      },
+    ],
+  },
+
+  // ---- AHWA ZONE (Cash & Vibe) ----
+  tea_bar: {
+    id: 'tea_bar',
+    nameAr: 'النصبة',
+    nameEn: 'Ahwa Tea & Coffee Bar',
+    descriptionAr: 'شاي بالنعناع، قهوة على السبرتاية، وعصاير فريش بتجيب كاش سريع طول اليوم.',
+    zone: 'ahwa',
+    footprint: { w: 2, h: 1 },
+    unlockHqLevel: 1,
+    maxCountByHqLevel: [2, 2, 3, 3, 4],
+    spriteKey: 'tea_bar',
+    levels: [
+      { level: 1, costCoins: 180, upgradeDurationSec: 15, coinsPerMin: 28, vibeBonus: 18, esportsPower: 0, customerCapBonus: 2 },
+      { level: 2, costCoins: 450, upgradeDurationSec: 45, coinsPerMin: 52, vibeBonus: 34, esportsPower: 0, customerCapBonus: 3 },
+      { level: 3, costCoins: 1150, upgradeDurationSec: 120, coinsPerMin: 95, vibeBonus: 62, esportsPower: 0, customerCapBonus: 4 },
+      { level: 4, costCoins: 2800, upgradeDurationSec: 300, coinsPerMin: 165, vibeBonus: 105, esportsPower: 0, customerCapBonus: 5 },
+      { level: 5, costCoins: 6500, upgradeDurationSec: 900, coinsPerMin: 285, vibeBonus: 175, esportsPower: 0, customerCapBonus: 7 },
+    ],
+  },
+
+  shisha_station: {
+    id: 'shisha_station',
+    nameAr: 'ركن الشيشة',
+    nameEn: 'Shisha Corner',
+    descriptionAr: 'تفاحتين وقص وفحم والع طول السهرة — يرفع مزاج القهوة والكاش بشكل ضخم.',
+    zone: 'ahwa',
+    footprint: { w: 1, h: 1 },
+    unlockHqLevel: 1,
+    maxCountByHqLevel: [1, 2, 3, 4, 5],
+    spriteKey: 'shisha_station',
+    levels: [
+      { level: 1, costCoins: 260, upgradeDurationSec: 15, coinsPerMin: 36, vibeBonus: 28, esportsPower: 0, customerCapBonus: 2 },
+      { level: 2, costCoins: 620, upgradeDurationSec: 45, coinsPerMin: 68, vibeBonus: 54, esportsPower: 0, customerCapBonus: 3 },
+      { level: 3, costCoins: 1500, upgradeDurationSec: 120, coinsPerMin: 120, vibeBonus: 96, esportsPower: 0, customerCapBonus: 4 },
+      { level: 4, costCoins: 3600, upgradeDurationSec: 300, coinsPerMin: 210, vibeBonus: 165, esportsPower: 0, customerCapBonus: 5 },
+      { level: 5, costCoins: 8200, upgradeDurationSec: 900, coinsPerMin: 350, vibeBonus: 270, esportsPower: 0, customerCapBonus: 6 },
+    ],
+  },
+
+  domino_table: {
+    id: 'domino_table',
+    nameAr: 'ترابيزة دومينو وطاولة',
+    nameEn: 'Domino & Tawla Table',
+    descriptionAr: 'صوت زهر الطاولة وخبطة الدومينو بتلمّ الحتة كلها وتزود عدد الزباين.',
+    zone: 'ahwa',
+    footprint: { w: 2, h: 2 },
+    unlockHqLevel: 1,
+    maxCountByHqLevel: [2, 3, 4, 5, 6],
+    spriteKey: 'domino_table',
+    levels: [
+      { level: 1, costCoins: 220, upgradeDurationSec: 15, coinsPerMin: 24, vibeBonus: 24, esportsPower: 4, customerCapBonus: 4 },
+      { level: 2, costCoins: 540, upgradeDurationSec: 45, coinsPerMin: 46, vibeBonus: 45, esportsPower: 8, customerCapBonus: 6 },
+      { level: 3, costCoins: 1350, upgradeDurationSec: 120, coinsPerMin: 84, vibeBonus: 82, esportsPower: 15, customerCapBonus: 8 },
+      { level: 4, costCoins: 3200, upgradeDurationSec: 300, coinsPerMin: 148, vibeBonus: 140, esportsPower: 26, customerCapBonus: 10 },
+      { level: 5, costCoins: 7400, upgradeDurationSec: 900, coinsPerMin: 255, vibeBonus: 230, esportsPower: 42, customerCapBonus: 14 },
+    ],
+  },
+
+  match_tv: {
+    id: 'match_tv',
+    nameAr: 'شاشة الماتشات',
+    nameEn: 'Football Match Screen',
+    descriptionAr: 'شاشة كبيرة للماتشات القمة والدوريات — تضاعف حماس القهوة وتجيب مكافآت وقت الماتش!',
+    zone: 'ahwa',
+    footprint: { w: 2, h: 1 },
+    unlockHqLevel: 2,
+    maxCountByHqLevel: [0, 1, 2, 2, 3],
+    spriteKey: 'match_tv',
+    levels: [
+      { level: 1, costCoins: 550, upgradeDurationSec: 20, coinsPerMin: 55, vibeBonus: 48, esportsPower: 12, customerCapBonus: 5 },
+      { level: 2, costCoins: 1250, upgradeDurationSec: 60, coinsPerMin: 102, vibeBonus: 88, esportsPower: 22, customerCapBonus: 7 },
+      { level: 3, costCoins: 2900, upgradeDurationSec: 150, coinsPerMin: 180, vibeBonus: 155, esportsPower: 38, customerCapBonus: 10 },
+      { level: 4, costCoins: 6400, upgradeDurationSec: 360, coinsPerMin: 310, vibeBonus: 260, esportsPower: 65, customerCapBonus: 13 },
+      { level: 5, costCoins: 14000, upgradeDurationSec: 900, coinsPerMin: 520, vibeBonus: 420, esportsPower: 105, customerCapBonus: 18 },
+    ],
+  },
+
+  // ---- CYBER ZONE (Esports Power & Trophies) ----
+  gaming_pc: {
+    id: 'gaming_pc',
+    nameAr: 'أجهزة PC جيمنج',
+    nameEn: 'RGB Gaming PC Rig',
+    descriptionAr: 'أجهزة فريمات عالية وشاشات 240Hz — عمود السايبر وأقوى مصدر لقوة الـ Esports.',
+    zone: 'cyber',
+    footprint: { w: 2, h: 1 },
+    unlockHqLevel: 1,
+    maxCountByHqLevel: [2, 3, 4, 5, 6],
+    spriteKey: 'gaming_pc',
+    levels: [
+      { level: 1, costCoins: 300, upgradeDurationSec: 15, coinsPerMin: 32, vibeBonus: 6, esportsPower: 38, customerCapBonus: 2 },
+      { level: 2, costCoins: 720, upgradeDurationSec: 45, coinsPerMin: 60, vibeBonus: 12, esportsPower: 72, customerCapBonus: 3 },
+      { level: 3, costCoins: 1750, upgradeDurationSec: 120, coinsPerMin: 108, vibeBonus: 22, esportsPower: 130, customerCapBonus: 4 },
+      { level: 4, costCoins: 4100, upgradeDurationSec: 300, coinsPerMin: 190, vibeBonus: 38, esportsPower: 225, customerCapBonus: 5 },
+      { level: 5, costCoins: 9400, upgradeDurationSec: 900, coinsPerMin: 325, vibeBonus: 64, esportsPower: 380, customerCapBonus: 7 },
+    ],
+  },
+
+  ps5_booth: {
+    id: 'ps5_booth',
+    nameAr: 'بلايستيشن 5',
+    nameEn: 'PS5 Lounge Booth',
+    descriptionAr: 'كنبة مريحة وشاشة 4K ودراعات فيفا — تجذب شلة الصحاب وتدي كاش وقوة بطولات.',
+    zone: 'cyber',
+    footprint: { w: 2, h: 2 },
+    unlockHqLevel: 1,
+    maxCountByHqLevel: [1, 2, 3, 4, 5],
+    spriteKey: 'ps5_booth',
+    levels: [
+      { level: 1, costCoins: 420, upgradeDurationSec: 20, coinsPerMin: 44, vibeBonus: 16, esportsPower: 46, customerCapBonus: 3 },
+      { level: 2, costCoins: 980, upgradeDurationSec: 50, coinsPerMin: 82, vibeBonus: 30, esportsPower: 86, customerCapBonus: 4 },
+      { level: 3, costCoins: 2300, upgradeDurationSec: 120, coinsPerMin: 148, vibeBonus: 54, esportsPower: 155, customerCapBonus: 6 },
+      { level: 4, costCoins: 5200, upgradeDurationSec: 300, coinsPerMin: 255, vibeBonus: 92, esportsPower: 265, customerCapBonus: 8 },
+      { level: 5, costCoins: 11800, upgradeDurationSec: 900, coinsPerMin: 430, vibeBonus: 150, esportsPower: 440, customerCapBonus: 10 },
+    ],
+  },
+
+  fiber_router: {
+    id: 'fiber_router',
+    nameAr: 'راوتر فايبر',
+    nameEn: 'Fiber Wi-Fi Tower',
+    descriptionAr: 'بنج أخضر بدون لاج — يعلي قوة السايبر في تحديات الرانك ويجذب زباين VIP.',
+    zone: 'cyber',
+    footprint: { w: 1, h: 1 },
+    unlockHqLevel: 2,
+    maxCountByHqLevel: [0, 1, 2, 2, 3],
+    spriteKey: 'fiber_router',
+    levels: [
+      { level: 1, costCoins: 480, upgradeDurationSec: 15, coinsPerMin: 18, vibeBonus: 10, esportsPower: 55, customerCapBonus: 1 },
+      { level: 2, costCoins: 1100, upgradeDurationSec: 45, coinsPerMin: 34, vibeBonus: 18, esportsPower: 105, customerCapBonus: 2 },
+      { level: 3, costCoins: 2600, upgradeDurationSec: 120, coinsPerMin: 62, vibeBonus: 34, esportsPower: 190, customerCapBonus: 3 },
+      { level: 4, costCoins: 5800, upgradeDurationSec: 300, coinsPerMin: 110, vibeBonus: 58, esportsPower: 330, customerCapBonus: 4 },
+      { level: 5, costCoins: 12800, upgradeDurationSec: 900, coinsPerMin: 185, vibeBonus: 95, esportsPower: 540, customerCapBonus: 5 },
+    ],
+  },
+
+  ac_generator: {
+    id: 'ac_generator',
+    nameAr: 'تكييف ومولد كهرباء',
+    nameEn: 'AC & Backup Generator',
+    descriptionAr: 'تكييف ثلاجة ومولد يحميك من قطع النور! بيحافظ على شغلك شغال وقت الأزمات.',
+    zone: 'cyber',
+    footprint: { w: 2, h: 1 },
+    unlockHqLevel: 2,
+    maxCountByHqLevel: [0, 1, 1, 2, 2],
+    spriteKey: 'ac_generator',
+    levels: [
+      { level: 1, costCoins: 600, upgradeDurationSec: 20, coinsPerMin: 15, vibeBonus: 30, esportsPower: 32, customerCapBonus: 2, powerCutShieldPct: 30 },
+      { level: 2, costCoins: 1350, upgradeDurationSec: 60, coinsPerMin: 28, vibeBonus: 55, esportsPower: 60, customerCapBonus: 3, powerCutShieldPct: 50 },
+      { level: 3, costCoins: 3100, upgradeDurationSec: 150, coinsPerMin: 52, vibeBonus: 98, esportsPower: 108, customerCapBonus: 4, powerCutShieldPct: 70 },
+      { level: 4, costCoins: 6900, upgradeDurationSec: 360, coinsPerMin: 92, vibeBonus: 168, esportsPower: 185, customerCapBonus: 6, powerCutShieldPct: 85 },
+      { level: 5, costCoins: 15000, upgradeDurationSec: 900, coinsPerMin: 155, vibeBonus: 275, esportsPower: 310, customerCapBonus: 8, powerCutShieldPct: 100 },
+    ],
+  },
+};
+
+export const STATION_LIST: StationConfig[] = Object.values(STATIONS_CONFIG);
+
+export const STARTER_STATIONS: Array<{ type: StationType; x: number; y: number; level: StationLevel }> = [
+  { type: 'cafe_hq', x: 7, y: 4, level: 1 },
+  { type: 'tea_bar', x: 5, y: 6, level: 1 },
+  { type: 'domino_table', x: 4, y: 8, level: 1 },
+  { type: 'gaming_pc', x: 9, y: 6, level: 1 },
+];
+
+// -----------------------------------------------------------------------------
+// 4. Egyptian Character Roster (4 Staff + 6 Customers)
+// -----------------------------------------------------------------------------
+
+export const CHARACTERS_CONFIG: Record<CharacterId, CharacterConfig> = {
+  // ---- STAFF (4) ----
+  hanafy: {
+    id: 'hanafy',
+    nameAr: 'المعلم حنفي',
+    nameEn: 'El-Moallem Hanafy',
+    titleAr: 'الكاشير وصاحب القهوة',
+    role: 'staff',
+    catchphrasesAr: [
+      'يا فتّاح يا عليم، الدرج مليان خير النهاردة!',
+      'الحساب يجمع يا رجالة، والزبون دايماً على راسنا.',
+      'طوّر الخزنة عشان نوسّع القهوة ونكسر الدنيا!',
+    ],
+    preferredZone: 'hq',
+    preferredStation: 'cafe_hq',
+    spendMultiplier: 1.15,
+    unlockHqLevel: 1,
+    spriteKey: 'char_hanafy',
+    accentColor: '#F59E0B',
+  },
+  abdo_walaa: {
+    id: 'abdo_walaa',
+    nameAr: 'عبده ولعة',
+    nameEn: 'Abdo Walaa',
+    titleAr: 'بتاع الشيشة',
+    role: 'staff',
+    catchphrasesAr: [
+      'أحلى حجر تفاحتين على الفحم يا باشا!',
+      'الشيشة مظبوطة والدخان عامل جو!',
+      'ثواني وأغيرلك الفحم يا معلم.',
+    ],
+    preferredZone: 'ahwa',
+    preferredStation: 'shisha_station',
+    spendMultiplier: 1.2,
+    unlockHqLevel: 1,
+    spriteKey: 'char_abdo',
+    accentColor: '#EF4444',
+  },
+  captain_tamer: {
+    id: 'captain_tamer',
+    nameAr: 'كابتن تامر',
+    nameEn: 'Captain Tamer',
+    titleAr: 'مدير السايبر',
+    role: 'staff',
+    catchphrasesAr: [
+      'البنج 18ms والفريمات ثابتة يا شباب!',
+      'مين جاهز يدخل تحدي المحافظات؟',
+      'حد يفصل التحميل يا جدعان، الماتش شغال!',
+    ],
+    preferredZone: 'cyber',
+    preferredStation: 'gaming_pc',
+    spendMultiplier: 1.25,
+    unlockHqLevel: 1,
+    spriteKey: 'char_tamer',
+    accentColor: '#06B6D4',
+  },
+  belya: {
+    id: 'belya',
+    nameAr: 'بلية',
+    nameEn: 'Belya',
+    titleAr: 'صبي القهوة',
+    role: 'staff',
+    catchphrasesAr: [
+      'واحد شاي في الخمسينة وصلحوووو!',
+      'قهوة مظبوط وسادة عالماشي يا بيه!',
+      'جاي طيران أهو يا معلم حنفي!',
+    ],
+    preferredZone: 'ahwa',
+    preferredStation: 'tea_bar',
+    spendMultiplier: 1.1,
+    unlockHqLevel: 1,
+    spriteKey: 'char_belya',
+    accentColor: '#10B981',
+  },
+
+  // ---- CUSTOMERS (6) ----
+  am_sayed: {
+    id: 'am_sayed',
+    nameAr: 'عم سيد دومينو',
+    nameEn: 'Am Sayed Domino',
+    titleAr: 'أستاذ الدومينو والطاولة',
+    role: 'customer',
+    catchphrasesAr: [
+      'قفلناها بالبلاطة! حد عنده ستة؟',
+      'هاتلي واحد شاي تقيل يا بلية قبل الدور التاني.',
+      'القهوة دي قعدتها ترد الروح!',
+    ],
+    preferredZone: 'ahwa',
+    preferredStation: 'domino_table',
+    spendMultiplier: 1.1,
+    unlockHqLevel: 1,
+    spriteKey: 'char_customer_ahwa',
+    accentColor: '#D97706',
+  },
+  kareem_fifa: {
+    id: 'kareem_fifa',
+    nameAr: 'كريم فيفا',
+    nameEn: 'Kareem FIFA',
+    titleAr: 'ملك البلايستيشن 5',
+    role: 'customer',
+    catchphrasesAr: [
+      'الدراع ده بيلوّح! هاتلي الدراع الأبيض.',
+      'جون في الدقيقة 90! اللي يخسر يدفع الساعة!',
+      'احجزلي ساعتين كمان على الـ PS5 يا كابتن تامر.',
+    ],
+    preferredZone: 'cyber',
+    preferredStation: 'ps5_booth',
+    spendMultiplier: 1.35,
+    unlockHqLevel: 1,
+    spriteKey: 'char_customer_gamer',
+    accentColor: '#3B82F6',
+  },
+  shady_fps: {
+    id: 'shady_fps',
+    nameAr: 'شادي فريمات',
+    nameEn: 'Shady FPS',
+    titleAr: 'لاعب PC محترف',
+    role: 'customer',
+    catchphrasesAr: [
+      'هيدشوت من نص الخريطة! الجهاز ده طلقة!',
+      'الماوس والـ 240Hz هنا حاجة عالمية.',
+      'لو البنج نزل كمان شوية هنطلع الأول على المحافظة!',
+    ],
+    preferredZone: 'cyber',
+    preferredStation: 'gaming_pc',
+    spendMultiplier: 1.3,
+    unlockHqLevel: 1,
+    spriteKey: 'char_customer_gamer',
+    accentColor: '#8B5CF6',
+  },
+  ahmed_shisha: {
+    id: 'ahmed_shisha',
+    nameAr: 'أحمد تفاحتين',
+    nameEn: 'Ahmed Tofahten',
+    titleAr: 'زبون ركن الشيشة',
+    role: 'customer',
+    catchphrasesAr: [
+      'يا عبده ولعة، حجرين تفاحتين وواحد ليمون نعناع!',
+      'أحلى نفس بعد الشغل هنا وبس.',
+      'الروْقان هنا يستاهل بقشيش محترم!',
+    ],
+    preferredZone: 'ahwa',
+    preferredStation: 'shisha_station',
+    spendMultiplier: 1.25,
+    unlockHqLevel: 1,
+    spriteKey: 'char_customer_ahwa',
+    accentColor: '#F43F5E',
+  },
+  mido_stream: {
+    id: 'mido_stream',
+    nameAr: 'ميدو ستريم',
+    nameEn: 'Mido Stream',
+    titleAr: 'ستريمر VIP مشهور',
+    role: 'customer',
+    catchphrasesAr: [
+      'أهلاً يا شباب في اللايف من أجمد سايبر في مصر!',
+      'الفايبر هنا خيالي، مفيش ولا فريم وقع!',
+      'النهاردة السهرة على حسابي يا معلم!',
+    ],
+    preferredZone: 'cyber',
+    preferredStation: 'fiber_router',
+    spendMultiplier: 2.0,
+    unlockHqLevel: 2,
+    spriteKey: 'char_customer_gamer',
+    isVip: true,
+    accentColor: '#EC4899',
+  },
+  am_hosny: {
+    id: 'am_hosny',
+    nameAr: 'عم حسني كورة',
+    nameEn: 'Am Hosny Kora',
+    titleAr: 'محلل الماتشات الأول',
+    role: 'customer',
+    catchphrasesAr: [
+      'أنا قلت من أول الشوط ينزل الوينج الشمال!',
+      'يا ساتر! ده كان جون مؤكد، علّي الصوت يا معلم!',
+      'ماتش القمة ميتشافش غير على شاشتكم هنا!',
+    ],
+    preferredZone: 'ahwa',
+    preferredStation: 'match_tv',
+    spendMultiplier: 1.45,
+    unlockHqLevel: 2,
+    spriteKey: 'char_customer_ahwa',
+    accentColor: '#22C55E',
+  },
+};
+
+export const CHARACTER_LIST: CharacterConfig[] = Object.values(CHARACTERS_CONFIG);
+export const STAFF_LIST: CharacterConfig[] = CHARACTER_LIST.filter((c) => c.role === 'staff');
+export const CUSTOMER_LIST: CharacterConfig[] = CHARACTER_LIST.filter((c) => c.role === 'customer');
+
+// -----------------------------------------------------------------------------
+// 5. Payment SKUs (InstaPay & Vodafone Cash — EGP)
+// -----------------------------------------------------------------------------
+
+export const PAYMENT_SKUS: Record<SkuId, PaymentSkuConfig> = {
+  pack_fakka: {
+    id: 'pack_fakka',
+    nameAr: 'كارت فكة',
+    nameEn: 'Fakka Starter Pack',
+    subtitleAr: '150 جوهرة + 1 تسريع تطوير فوري',
+    priceEgp: 15,
+    badgeAr: 'الأكثر مبيعاً',
+    rewards: {
+      gems: 150,
+      instantSpeedups: 1,
+    },
+  },
+  pack_builder2: {
+    id: 'pack_builder2',
+    nameAr: 'الفني التاني',
+    nameEn: '2nd Builder Slot',
+    subtitleAr: 'صنايعي إضافي دائم (تطويرين في نفس الوقت) + 100 جوهرة',
+    priceEgp: 25,
+    badgeAr: 'دائم للأبد',
+    oneTimePurchase: true,
+    rewards: {
+      gems: 100,
+      extraBuilderPermanent: true,
+    },
+  },
+  pack_gold_pass: {
+    id: 'pack_gold_pass',
+    nameAr: 'السيزون باس الذهبي',
+    nameEn: 'Gold Season Pass (30 Days)',
+    subtitleAr: 'VIP 30 يوم: -20% وقت تطوير، +30% كاش أوفلاين، ثيم نيون حصري',
+    priceEgp: 35,
+    badgeAr: 'أفضل قيمة',
+    rewards: {
+      gems: 80,
+      vipDays: 30,
+      upgradeTimeReductionPct: VIP_BONUSES.upgradeTimeReductionPct,
+      offlineCashBonusPct: VIP_BONUSES.offlineCashBonusPct,
+      neonTheme: true,
+    },
+  },
+  pack_emperor: {
+    id: 'pack_emperor',
+    nameAr: 'باقة المعلم الكبير',
+    nameEn: 'Grand Master Bundle',
+    subtitleAr: '650 جوهرة + شارة VIP ذهبية + 14 يوم VIP',
+    priceEgp: 50,
+    badgeAr: 'ملكي 👑',
+    rewards: {
+      gems: 650,
+      vipGoldBadge: true,
+      vipDays: 14,
+    },
+  },
+};
+
+export const PAYMENT_SKU_LIST: PaymentSkuConfig[] = Object.values(PAYMENT_SKUS);
+
+// -----------------------------------------------------------------------------
+// 6. Shared Deterministic Calculation Helpers
+// -----------------------------------------------------------------------------
+
+export function isValidEgyptPhone(phone: string): boolean {
+  return EGYPT_PHONE_REGEX.test(phone.trim());
+}
+
+export function isValidEmail(email: string): boolean {
+  return EMAIL_REGEX.test(email.trim().toLowerCase());
+}
+
+export function isValidUsername(username: string): boolean {
+  return USERNAME_REGEX.test(username.trim());
+}
+
+export function isVipActiveAt(vipUntil: string | null, nowMs: number = Date.now()): boolean {
+  if (!vipUntil) return false;
+  const untilMs = Date.parse(vipUntil);
+  return Number.isFinite(untilMs) && untilMs > nowMs;
+}
+
+export function getUnlockedGridBounds(span: number): GridBounds {
+  const clamped = Math.max(4, Math.min(GRID_SIZE, Math.floor(span)));
+  const start = Math.floor((GRID_SIZE - clamped) / 2);
+  const end = start + clamped - 1;
+  return { minX: start, maxX: end, minY: start, maxY: end };
+}
+
+export function getTileZone(x: number): ZoneType {
+  return x <= AHWA_ZONE_MAX_X ? 'ahwa' : 'cyber';
+}
+
+export function getStationLevelConfig(type: StationType, level: number) {
+  const cfg = STATIONS_CONFIG[type];
+  const clamped = Math.max(1, Math.min(5, Math.floor(level))) as StationLevel;
+  return cfg.levels[clamped - 1];
+}
+
+/**
+ * Compute build/upgrade duration in seconds after applying VIP discount (if active).
+ */
+export function getEffectiveUpgradeDurationSec(
+  type: StationType,
+  targetLevel: StationLevel,
+  isVipActive: boolean,
+): number {
+  const baseSec = getStationLevelConfig(type, targetLevel).upgradeDurationSec;
+  if (!isVipActive || baseSec <= 0) return baseSec;
+  return Math.max(5, Math.round(baseSec * (1 - VIP_BONUSES.upgradeTimeReductionPct / 100)));
+}
+
+/**
+ * Compute gem cost to immediately finish an ongoing build/upgrade.
+ * Roughly 1 gem per 15 seconds remaining (minimum 1 gem).
+ */
+export function computeGemSpeedupCost(remainingSec: number): number {
+  if (remainingSec <= 0) return 0;
+  return Math.max(1, Math.ceil(remainingSec / 15));
+}
+
+/**
+ * Compute all derived stats for a player's current placed stations.
+ */
+export function computeEmpireStats(
+  stations: PlacedStation[],
+  builderSlots: number,
+  vipUntil: string | null,
+  nowMs: number = Date.now(),
+): ComputedEmpireStats {
+  const isVipActive = isVipActiveAt(vipUntil, nowMs);
+
+  let hqLevel: StationLevel = 1;
+  let ahwaCoinsPerMin = 0;
+  let cyberCoinsPerMin = 0;
+  let hqCoinsPerMin = 0;
+  let vibe = 0;
+  let esportsPower = 0;
+  let maxCustomers = 0;
+  let registerCap = 1000;
+  let unlockedGridSpan = 8;
+  let powerCutShieldPct = 0;
+  let activeBuildersUsed = 0;
+
+  for (const st of stations) {
+    if (st.status === 'building' || st.status === 'upgrading') {
+      activeBuildersUsed += 1;
+    }
+
+    // A station still being built for Lv 1 does not yet produce stats
+    if (st.status === 'building') {
+      continue;
+    }
+
+    const cfg = STATIONS_CONFIG[st.type];
+    const lvlCfg = getStationLevelConfig(st.type, st.level);
+
+    if (st.type === 'cafe_hq') {
+      hqLevel = st.level;
+      hqCoinsPerMin += lvlCfg.coinsPerMin;
+      registerCap = lvlCfg.registerCapBonus ?? 1500;
+      unlockedGridSpan = lvlCfg.unlockedGridSpan ?? 8;
+    } else if (cfg.zone === 'ahwa') {
+      ahwaCoinsPerMin += lvlCfg.coinsPerMin;
+    } else {
+      cyberCoinsPerMin += lvlCfg.coinsPerMin;
+    }
+
+    vibe += lvlCfg.vibeBonus;
+    esportsPower += lvlCfg.esportsPower;
+    maxCustomers += lvlCfg.customerCapBonus;
+    if (lvlCfg.powerCutShieldPct) {
+      powerCutShieldPct = Math.min(100, powerCutShieldPct + lvlCfg.powerCutShieldPct);
+    }
+  }
+
+  const coinsPerMin = hqCoinsPerMin + ahwaCoinsPerMin + cyberCoinsPerMin;
+  const totalPower = Math.round(esportsPower * 1.2 + vibe * 0.6 + hqLevel * 25);
+
+  return {
+    hqLevel,
+    coinsPerMin,
+    ahwaCoinsPerMin,
+    cyberCoinsPerMin,
+    vibe,
+    esportsPower,
+    totalPower,
+    maxCustomers,
+    registerCap,
+    unlockedGridSpan,
+    unlockedBounds: getUnlockedGridBounds(unlockedGridSpan),
+    powerCutShieldPct,
+    activeBuildersUsed,
+    builderSlots,
+    isVipActive,
+    upgradeTimeReductionPct: isVipActive ? VIP_BONUSES.upgradeTimeReductionPct : 0,
+    offlineCashBonusPct: isVipActive ? VIP_BONUSES.offlineCashBonusPct : 0,
+  };
+}
+
+/**
+ * Compute pending uncollected coins between lastCollectedAt and now, capped at registerCap.
+ */
+export function computePendingCoins(
+  coinsPerMin: number,
+  registerCap: number,
+  lastCollectedAtIso: string,
+  isVipActive: boolean,
+  nowMs: number = Date.now(),
+): number {
+  const lastMs = Date.parse(lastCollectedAtIso);
+  if (!Number.isFinite(lastMs) || nowMs <= lastMs || coinsPerMin <= 0) return 0;
+
+  const elapsedMin = (nowMs - lastMs) / 60_000;
+  const multiplier = isVipActive ? 1 + VIP_BONUSES.offlineCashBonusPct / 100 : 1;
+  const raw = Math.floor(elapsedMin * coinsPerMin * multiplier);
+  return Math.max(0, Math.min(registerCap, raw));
+}
+
+/**
+ * Check whether placing or moving a station at (x, y) fits inside unlocked bounds
+ * and has zero overlap with any other station.
+ */
+export function isGridPlacementValid(
+  stations: PlacedStation[],
+  type: StationType,
+  x: number,
+  y: number,
+  unlockedBounds: GridBounds,
+  ignoreStationId?: string,
+): { valid: boolean; reason?: string } {
+  if (!Number.isInteger(x) || !Number.isInteger(y)) {
+    return { valid: false, reason: 'Invalid integer coordinates' };
+  }
+
+  const { w, h } = STATIONS_CONFIG[type].footprint;
+  if (
+    x < unlockedBounds.minX ||
+    y < unlockedBounds.minY ||
+    x + w - 1 > unlockedBounds.maxX ||
+    y + h - 1 > unlockedBounds.maxY
+  ) {
+    return { valid: false, reason: 'Outside unlocked grid area' };
+  }
+
+  for (const st of stations) {
+    if (ignoreStationId && st.id === ignoreStationId) continue;
+    const other = STATIONS_CONFIG[st.type].footprint;
+    const overlaps =
+      x < st.x + other.w &&
+      x + w > st.x &&
+      y < st.y + other.h &&
+      y + h > st.y;
+    if (overlaps) {
+      return { valid: false, reason: `Overlaps with station ${st.id}` };
+    }
+  }
+
+  return { valid: true };
+}

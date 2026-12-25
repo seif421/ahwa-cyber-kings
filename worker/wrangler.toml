@@ -1,0 +1,24 @@
+name = "ahwa-cyber-kings-worker"
+main = "src/index.ts"
+compatibility_date = "2024-12-18"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+DEV_MODE = "true"
+JWT_SECRET = "ahwa-cyber-kings-local-dev-jwt-secret-change-in-prod"
+ADMIN_SECRET = "ahwa-admin-local-secret"
+INSTAPAY_HANDLE = "ahwacyber@instapay"
+VODAFONE_CASH_NUMBER = "01099887766"
+TELEGRAM_BOT_TOKEN = ""
+TELEGRAM_ADMIN_CHAT_ID = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ahwa-cyber-kings-db"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "RECEIPTS"
+bucket_name = "ahwa-cyber-kings-receipts"
+preview_bucket_name = "ahwa-cyber-kings-receipts-preview"

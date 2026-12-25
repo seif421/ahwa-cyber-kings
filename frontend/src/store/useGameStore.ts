@@ -1,0 +1,545 @@
+import { create } from 'zustand';
+import {
+  STATIONS_CONFIG,
+  VIP_BONUSES,
+  computeEmpireStats,
+  isGridPlacementValid,
+} from '@shared/gameConfig';
+import type {
+  ActiveGameEvent,
+  ComputedEmpireStats,
+  GameStatePayload,
+  PlacedStation,
+  PlayerProfile,
+  ResolveEventAction,
+  StationType,
+} from '@shared/types';
+import {
+  ApiClientError,
+  apiClient,
+  getStoredToken,
+  setStoredToken,
+} from '../api/client';
+
+export type ActiveModalType =
+  | 'build'
+  | 'characters'
+  | 'pvp'
+  | 'leaderboard'
+  | 'shop'
+  | 'admin'
+  | 'install'
+  | null;
+
+export type ToastKind = 'success' | 'error' | 'info' | 'reward';
+
+export interface ToastMessage {
+  id: string;
+  messageAr: string;
+  kind: ToastKind;
+}
+
+export interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+interface GameStoreState {
+  // Auth & Connection
+  token: string | null;
+  isBootstrapping: boolean;
+  isOnline: boolean;
+  networkErrorMsg: string | null;
+  isRetryingConnection: boolean;
+
+  // Authoritative Server State
+  player: PlayerProfile | null;
+  stations: PlacedStation[];
+  computed: ComputedEmpireStats | null;
+  serverPendingCoins: number;
+  pendingCoins: number;
+  lastSyncedAtMs: number;
+  serverTimeOffsetMs: number;
+  activeEvent: ActiveGameEvent | null;
+  tickMs: number;
+
+  // UI & Interaction Modes
+  placementMode: { stationType: StationType } | null;
+  moveMode: { stationId: string } | null;
+  selectedStationId: string | null;
+  activeModal: ActiveModalType;
+  busyAction: string | null;
+  toasts: ToastMessage[];
+  deferredInstallPrompt: BeforeInstallPromptEvent | null;
+
+  // Actions
+  hydrateFromAuth: (token: string, state: GameStatePayload) => void;
+  applyGameState: (state: GameStatePayload) => void;
+  logout: (silent?: boolean) => void;
+  syncWithServer: (silent?: boolean) => Promise<boolean>;
+  tickLiveState: () => void;
+
+  collectCoins: () => Promise<void>;
+  startPlacement: (stationType: StationType) => void;
+  startMove: (stationId: string) => void;
+  cancelModes: () => void;
+  confirmPlaceAt: (gridX: number, gridY: number) => Promise<void>;
+  confirmMoveTo: (stationId: string, gridX: number, gridY: number) => Promise<void>;
+  upgradeStation: (stationId: string) => Promise<void>;
+  finishUpgrade: (
+    stationId: string,
+    opts?: { useGems?: boolean; useInstantToken?: boolean },
+  ) => Promise<void>;
+  resolveActiveEvent: (action?: ResolveEventAction) => Promise<void>;
+
+  selectStation: (station: PlacedStation | null) => void;
+  openModal: (modal: ActiveModalType) => void;
+  closeModal: () => void;
+  pushToast: (messageAr: string, kind?: ToastKind) => void;
+  dismissToast: (id: string) => void;
+  setOnlineStatus: (online: boolean, errorMsg?: string | null) => void;
+  retryConnection: () => Promise<void>;
+  setDeferredInstallPrompt: (evt: BeforeInstallPromptEvent | null) => void;
+}
+
+let lastAutoCompleteSyncMs = 0;
+
+function extractErrorAr(err: unknown, fallback: string): string {
+  if (err instanceof ApiClientError) return err.messageAr || fallback;
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
+}
+
+export const useGameStore = create<GameStoreState>((set, get) => ({
+  token: getStoredToken(),
+  isBootstrapping: Boolean(getStoredToken()),
+  isOnline: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  networkErrorMsg: null,
+  isRetryingConnection: false,
+
+  player: null,
+  stations: [],
+  computed: null,
+  serverPendingCoins: 0,
+  pendingCoins: 0,
+  lastSyncedAtMs: Date.now(),
+  serverTimeOffsetMs: 0,
+  activeEvent: null,
+  tickMs: Date.now(),
+
+  placementMode: null,
+  moveMode: null,
+  selectedStationId: null,
+  activeModal: null,
+  busyAction: null,
+  toasts: [],
+  deferredInstallPrompt: null,
+
+  hydrateFromAuth(token, state) {
+    setStoredToken(token);
+    set({
+      token,
+      isBootstrapping: false,
+      isOnline: true,
+      networkErrorMsg: null,
+    });
+    get().applyGameState(state);
+  },
+
+  applyGameState(state) {
+    const nowMs = Date.now();
+    const serverMs = Date.parse(state.serverTime);
+    const offsetMs = Number.isFinite(serverMs) ? serverMs - nowMs : 0;
+
+    const computed =
+      state.computed ??
+      computeEmpireStats(
+        state.stations,
+        state.player.builderSlots,
+        state.player.vipUntil,
+        Number.isFinite(serverMs) ? serverMs : nowMs,
+      );
+
+    const activeEvent =
+      state.activeEvent && !state.activeEvent.resolved ? state.activeEvent : null;
+
+    set((prev) => {
+      const stillHasSelected =
+        prev.selectedStationId &&
+        state.stations.some((s) => s.id === prev.selectedStationId);
+      return {
+        player: state.player,
+        stations: state.stations,
+        computed,
+        serverPendingCoins: Math.max(0, Math.floor(state.pendingCoins)),
+        pendingCoins: Math.max(0, Math.floor(state.pendingCoins)),
+        lastSyncedAtMs: nowMs,
+        serverTimeOffsetMs: offsetMs,
+        activeEvent,
+        tickMs: nowMs,
+        selectedStationId: stillHasSelected ? prev.selectedStationId : null,
+      };
+    });
+  },
+
+  logout(silent = false) {
+    setStoredToken(null);
+    set({
+      token: null,
+      isBootstrapping: false,
+      player: null,
+      stations: [],
+      computed: null,
+      serverPendingCoins: 0,
+      pendingCoins: 0,
+      activeEvent: null,
+      placementMode: null,
+      moveMode: null,
+      selectedStationId: null,
+      activeModal: null,
+      busyAction: null,
+    });
+    if (!silent) {
+      get().pushToast('تم تسجيل الخروج بنجاح', 'info');
+    }
+  },
+
+  async syncWithServer(silent = false) {
+    const { token } = get();
+    if (!token) {
+      set({ isBootstrapping: false });
+      return false;
+    }
+
+    try {
+      const res = await apiClient.syncGame();
+      get().applyGameState(res.state);
+      set({ isBootstrapping: false, isOnline: true, networkErrorMsg: null });
+      return true;
+    } catch (err) {
+      set({ isBootstrapping: false });
+      if (err instanceof ApiClientError && err.status === 401) {
+        get().logout(true);
+        get().pushToast('انتهت جلسة الدخول — سجّل دخولك من جديد', 'error');
+        return false;
+      }
+      if (!silent && !(err instanceof ApiClientError && err.isNetworkError)) {
+        get().pushToast(extractErrorAr(err, 'تعذر مزامنة بيانات القهوة'), 'error');
+      }
+      return false;
+    }
+  },
+
+  tickLiveState() {
+    const state = get();
+    if (!state.player || !state.computed) return;
+
+    const nowMs = Date.now();
+    const elapsedMin = Math.max(0, (nowMs - state.lastSyncedAtMs) / 60_000);
+    const vipMult = state.computed.isVipActive
+      ? 1 + VIP_BONUSES.offlineCashBonusPct / 100
+      : 1;
+    const liveAccrued = Math.floor(elapsedMin * state.computed.coinsPerMin * vipMult);
+    const nextPending = Math.min(
+      state.computed.registerCap,
+      state.serverPendingCoins + liveAccrued,
+    );
+
+    // Clear expired live event locally until next sync
+    let nextActiveEvent = state.activeEvent;
+    if (nextActiveEvent) {
+      const endsMs = Date.parse(nextActiveEvent.endsAt);
+      if (Number.isFinite(endsMs) && endsMs <= nowMs + state.serverTimeOffsetMs) {
+        nextActiveEvent = null;
+      }
+    }
+
+    set({
+      pendingCoins: nextPending,
+      activeEvent: nextActiveEvent,
+      tickMs: nowMs,
+    });
+
+    // Auto-sync when any building/upgrading station finishes its countdown
+    const approxServerNow = nowMs + state.serverTimeOffsetMs;
+    const hasFinishedUpgrade = state.stations.some((st) => {
+      if (st.status !== 'building' && st.status !== 'upgrading') return false;
+      if (!st.upgradeEndsAt) return false;
+      const endMs = Date.parse(st.upgradeEndsAt);
+      return Number.isFinite(endMs) && endMs <= approxServerNow + 500;
+    });
+
+    if (hasFinishedUpgrade && nowMs - lastAutoCompleteSyncMs > 3000) {
+      lastAutoCompleteSyncMs = nowMs;
+      void get().syncWithServer(true);
+    }
+  },
+
+  async collectCoins() {
+    const { busyAction, pendingCoins } = get();
+    if (busyAction === 'collect') return;
+    if (pendingCoins <= 0) {
+      get().pushToast('الدرج لسه فاضي، استنى شوية والزباين هتحاسب!', 'info');
+      return;
+    }
+
+    set({ busyAction: 'collect' });
+    try {
+      const res = await apiClient.collectCoins();
+      get().applyGameState(res.state);
+      if (res.collectedCoins > 0) {
+        get().pushToast(`تم تحصيل +${res.collectedCoins.toLocaleString('en-US')} جنيه من الدرج! 💰`, 'reward');
+      } else {
+        get().pushToast('تم تحديث رصيد الخزنة', 'info');
+      }
+    } catch (err) {
+      get().pushToast(extractErrorAr(err, 'تعذر تحصيل الفلوس'), 'error');
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  startPlacement(stationType) {
+    set({
+      placementMode: { stationType },
+      moveMode: null,
+      selectedStationId: null,
+      activeModal: null,
+    });
+  },
+
+  startMove(stationId) {
+    set({
+      moveMode: { stationId },
+      placementMode: null,
+      selectedStationId: null,
+      activeModal: null,
+    });
+  },
+
+  cancelModes() {
+    set({ placementMode: null, moveMode: null });
+  },
+
+  async confirmPlaceAt(gridX, gridY) {
+    const { placementMode, stations, computed, busyAction } = get();
+    if (!placementMode || busyAction) return;
+
+    const cfg = STATIONS_CONFIG[placementMode.stationType];
+    if (computed) {
+      const check = isGridPlacementValid(
+        stations,
+        placementMode.stationType,
+        gridX,
+        gridY,
+        computed.unlockedBounds,
+      );
+      if (!check.valid) {
+        get().pushToast('المكان ده غير متاح أو متداخل مع محطة تانية!', 'error');
+        return;
+      }
+    }
+
+    set({ busyAction: 'build' });
+    try {
+      const res = await apiClient.buildStation({
+        type: placementMode.stationType,
+        x: gridX,
+        y: gridY,
+      });
+      get().applyGameState(res.state);
+      set({ placementMode: null, selectedStationId: res.station.id });
+      get().pushToast(`بدأ بناء "${cfg.nameAr}" بنجاح! 🔨`, 'success');
+    } catch (err) {
+      get().pushToast(extractErrorAr(err, 'تعذر بناء المحطة في هذا المكان'), 'error');
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  async confirmMoveTo(stationId, gridX, gridY) {
+    const { stations, computed, busyAction } = get();
+    if (busyAction) return;
+
+    const station = stations.find((s) => s.id === stationId);
+    if (!station) {
+      set({ moveMode: null });
+      return;
+    }
+
+    if (computed) {
+      const check = isGridPlacementValid(
+        stations,
+        station.type,
+        gridX,
+        gridY,
+        computed.unlockedBounds,
+        station.id,
+      );
+      if (!check.valid) {
+        get().pushToast('لا يمكن النقل لهذا المكان — اختر مربع أخضر فاضي', 'error');
+        return;
+      }
+    }
+
+    set({ busyAction: 'move' });
+    try {
+      const res = await apiClient.moveStation({
+        stationId,
+        x: gridX,
+        y: gridY,
+      });
+      get().applyGameState(res.state);
+      set({ moveMode: null, selectedStationId: res.station.id });
+      get().pushToast(`تم نقل "${STATIONS_CONFIG[station.type].nameAr}" بنجاح ✨`, 'success');
+    } catch (err) {
+      get().pushToast(extractErrorAr(err, 'تعذر نقل المحطة'), 'error');
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  async upgradeStation(stationId) {
+    const { busyAction, stations } = get();
+    if (busyAction) return;
+    const station = stations.find((s) => s.id === stationId);
+    if (!station) return;
+
+    set({ busyAction: 'upgrade' });
+    try {
+      const res = await apiClient.upgradeStation({ stationId });
+      get().applyGameState(res.state);
+      const nameAr = STATIONS_CONFIG[station.type].nameAr;
+      get().pushToast(`بدأ تطوير "${nameAr}" إلى المستوى ${res.station.targetLevel} ⬆️`, 'success');
+    } catch (err) {
+      get().pushToast(extractErrorAr(err, 'تعذر بدء التطوير'), 'error');
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  async finishUpgrade(stationId, opts = {}) {
+    const { busyAction, stations } = get();
+    if (busyAction) return;
+    const station = stations.find((s) => s.id === stationId);
+    if (!station) return;
+
+    set({ busyAction: 'finish-upgrade' });
+    try {
+      const res = await apiClient.finishUpgrade({
+        stationId,
+        useGems: opts.useGems,
+        useInstantToken: opts.useInstantToken,
+      });
+      get().applyGameState(res.state);
+      const nameAr = STATIONS_CONFIG[station.type].nameAr;
+      if (res.instantTokensSpent > 0) {
+        get().pushToast(`تم تسريع "${nameAr}" بتذكرة التطوير الفوري! ⚡`, 'reward');
+      } else if (res.gemsSpent > 0) {
+        get().pushToast(`اكتمل تطوير "${nameAr}" مقابل ${res.gemsSpent} جوهرة 💎`, 'reward');
+      } else {
+        get().pushToast(`مبروك! "${nameAr}" وصل للمستوى ${res.station.level} 🎉`, 'reward');
+      }
+    } catch (err) {
+      get().pushToast(extractErrorAr(err, 'تعذر إتمام التطوير'), 'error');
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  async resolveActiveEvent(action) {
+    const { activeEvent, busyAction } = get();
+    if (!activeEvent || busyAction === 'event') return;
+
+    const resolvedAction: ResolveEventAction =
+      action ??
+      (activeEvent.type === 'power_cut'
+        ? 'use_generator'
+        : activeEvent.type === 'match_rush'
+          ? 'serve_rush'
+          : 'tap_boost');
+
+    set({ busyAction: 'event' });
+    try {
+      const res = await apiClient.resolveEvent({
+        eventId: activeEvent.id,
+        action: resolvedAction,
+      });
+      get().applyGameState(res.state);
+      const rewardParts: string[] = [];
+      if (res.rewardCoins > 0) rewardParts.push(`+${res.rewardCoins} جنيه`);
+      if (res.rewardGems > 0) rewardParts.push(`+${res.rewardGems} جوهرة`);
+      const suffix = rewardParts.length > 0 ? ` (${rewardParts.join(' • ')})` : '';
+      get().pushToast(`${res.messageAr || 'عاش يا معلم!'}${suffix}`, 'reward');
+    } catch (err) {
+      get().pushToast(extractErrorAr(err, 'تعذر إنهاء الحدث المباشر'), 'error');
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  selectStation(station) {
+    set({ selectedStationId: station ? station.id : null });
+  },
+
+  openModal(modal) {
+    set({
+      activeModal: modal,
+      placementMode: null,
+      moveMode: null,
+    });
+  },
+
+  closeModal() {
+    set({ activeModal: null });
+  },
+
+  pushToast(messageAr, kind = 'info') {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    set((prev) => ({
+      toasts: [...prev.toasts.slice(-3), { id, messageAr, kind }],
+    }));
+    window.setTimeout(() => {
+      get().dismissToast(id);
+    }, 3800);
+  },
+
+  dismissToast(id) {
+    set((prev) => ({
+      toasts: prev.toasts.filter((t) => t.id !== id),
+    }));
+  },
+
+  setOnlineStatus(online, errorMsg = null) {
+    set((prev) => ({
+      isOnline: online,
+      networkErrorMsg: online ? null : errorMsg ?? prev.networkErrorMsg,
+    }));
+  },
+
+  async retryConnection() {
+    if (get().isRetryingConnection) return;
+    set({ isRetryingConnection: true });
+    try {
+      const ok = await apiClient.ping();
+      if (ok) {
+        set({ isOnline: true, networkErrorMsg: null });
+        if (get().token) {
+          await get().syncWithServer(true);
+        }
+        get().pushToast('تمت استعادة الاتصال بنجاح! 🌐', 'success');
+      } else {
+        set({
+          isOnline: false,
+          networkErrorMsg: 'لا يزال الاتصال غير متاح — تأكد من الواي فاي أو باقة البيانات',
+        });
+      }
+    } finally {
+      set({ isRetryingConnection: false });
+    }
+  },
+
+  setDeferredInstallPrompt(evt) {
+    set({ deferredInstallPrompt: evt });
+  },
+}));
