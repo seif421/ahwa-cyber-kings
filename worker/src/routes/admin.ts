@@ -99,6 +99,31 @@ adminRoutes.get('/receipts/:orderId', requireAdmin, async (c) => {
     );
   }
 
+  if (row.receipt_r2_key.startsWith('d1:') || !c.env.RECEIPTS) {
+    const d1Receipt = await c.env.DB.prepare(
+      'SELECT mime_type, data_base64 FROM payment_receipts WHERE order_id = ?',
+    )
+      .bind(orderId)
+      .first<{ mime_type: string; data_base64: string }>();
+
+    if (!d1Receipt) {
+      return c.json(
+        { ok: false as const, error: 'Receipt not found in D1', code: 'RECEIPT_MISSING' },
+        404,
+      );
+    }
+
+    const binary = atob(d1Receipt.data_base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const headers = new Headers();
+    headers.set('Content-Type', d1Receipt.mime_type || 'image/png');
+    headers.set('Cache-Control', 'private, max-age=300');
+    return new Response(bytes, { status: 200, headers });
+  }
+
   const obj = await c.env.RECEIPTS.get(row.receipt_r2_key);
   if (!obj) {
     return c.json(

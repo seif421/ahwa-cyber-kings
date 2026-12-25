@@ -405,22 +405,37 @@ paymentRoutes.post('/submit', async (c) => {
     );
   }
 
+  const nowMs = Date.now();
   let receiptKey: string | null = null;
   if (receiptBytes && receiptMime && receiptExt) {
-    receiptKey = `receipts/${orderRow.id}.${receiptExt}`;
-    await c.env.RECEIPTS.put(receiptKey, receiptBytes, {
-      httpMetadata: {
-        contentType: receiptMime,
-      },
-      customMetadata: {
-        orderId: orderRow.id,
-        orderCode: orderRow.order_code,
-        playerId,
-      },
-    });
+    if (c.env.RECEIPTS) {
+      receiptKey = `receipts/${orderRow.id}.${receiptExt}`;
+      await c.env.RECEIPTS.put(receiptKey, receiptBytes, {
+        httpMetadata: {
+          contentType: receiptMime,
+        },
+        customMetadata: {
+          orderId: orderRow.id,
+          orderCode: orderRow.order_code,
+          playerId,
+        },
+      });
+    } else {
+      receiptKey = `d1:${orderRow.id}`;
+      let bin = '';
+      const chunkSize = 0x8000;
+      for (let i = 0; i < receiptBytes.length; i += chunkSize) {
+        bin += String.fromCharCode(...receiptBytes.subarray(i, i + chunkSize));
+      }
+      const encodedBase64 = btoa(bin);
+      await c.env.DB.prepare(
+        `INSERT OR REPLACE INTO payment_receipts (order_id, mime_type, data_base64, created_at)
+         VALUES (?, ?, ?, ?)`,
+      )
+        .bind(orderRow.id, receiptMime, encodedBase64, nowMs)
+        .run();
+    }
   }
-
-  const nowMs = Date.now();
   const updateRes = await c.env.DB.prepare(
     `UPDATE payment_orders
      SET sender_ref = ?,

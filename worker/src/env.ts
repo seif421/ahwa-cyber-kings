@@ -4,7 +4,7 @@
 
 export interface Env {
   DB: D1Database;
-  RECEIPTS: R2Bucket;
+  RECEIPTS?: R2Bucket;
 
   // Core config
   DEV_MODE?: string;

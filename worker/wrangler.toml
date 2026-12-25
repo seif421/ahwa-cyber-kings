@@ -18,7 +18,9 @@ database_name = "ahwa-cyber-kings-db"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
 
-[[r2_buckets]]
-binding = "RECEIPTS"
-bucket_name = "ahwa-cyber-kings-receipts"
-preview_bucket_name = "ahwa-cyber-kings-receipts-preview"
+# Optional R2 bucket (not required: receipts are stored directly in D1 free 5 GB tier
+# so deploying on Cloudflare requires $0 and no credit card).
+# [[r2_buckets]]
+# binding = "RECEIPTS"
+# bucket_name = "ahwa-cyber-kings-receipts"
+# preview_bucket_name = "ahwa-cyber-kings-receipts-preview"
