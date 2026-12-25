@@ -12,6 +12,8 @@ import type {
   FinishUpgradeRequest,
   FinishUpgradeResponse,
   GameSyncResponse,
+  GemActionRequest,
+  GemActionResponse,
   HypeBoostRequest,
   HypeBoostResponse,
   LeaderboardResponse,
@@ -319,6 +321,13 @@ export const apiClient = {
 
   triggerHypeBoost(body: HypeBoostRequest = {}): Promise<HypeBoostResponse> {
     return apiRequest<HypeBoostResponse>('/api/game/hype-boost', {
+      method: 'POST',
+      body,
+    });
+  },
+
+  gemAction(body: GemActionRequest): Promise<GemActionResponse> {
+    return apiRequest<GemActionResponse>('/api/game/gem-action', {
       method: 'POST',
       body,
     });

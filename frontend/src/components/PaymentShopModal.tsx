@@ -6,6 +6,7 @@ import {
   Clock,
   Copy,
   Crown,
+  Flame,
   Gem,
   Hammer,
   ImagePlus,
@@ -17,9 +18,18 @@ import {
   Wallet,
   X,
   XCircle,
+  Zap,
 } from 'lucide-react';
-import { PAYMENT_CHANNELS, PAYMENT_SKUS, PAYMENT_SKU_LIST } from '@shared/gameConfig';
+import {
+  GEM_SHOP_ITEM_LIST,
+  PAYMENT_CHANNELS,
+  PAYMENT_SKUS,
+  PAYMENT_SKU_LIST,
+  VIP_BONUSES,
+  getCoinVaultAmount,
+} from '@shared/gameConfig';
 import type {
+  GemActionType,
   PaymentInstructions,
   PaymentMethod,
   PaymentOrder,
@@ -32,6 +42,7 @@ import {
   compressReceiptImage,
   copyToClipboard,
   formatArabicDateTime,
+  formatNumber,
   type CompressedReceiptResult,
 } from '../utils/format';
 
@@ -60,16 +71,47 @@ function getOrderStatusBadge(status: PaymentOrderStatus) {
   }
 }
 
+function getPackHighlightBadge(skuId: SkuId, fallback?: string): { text: string; cls: string } | null {
+  switch (skuId) {
+    case 'pack_fakka':
+      return {
+        text: 'عرض المعلم الجديد — قيمة 4× 🔥',
+        cls: 'bg-gradient-to-l from-rose-500 via-orange-500 to-amber-400 text-slate-950 shadow-orange-500/40',
+      };
+    case 'pack_gold_pass':
+      return {
+        text: 'الأكثر مبيعاً ⭐',
+        cls: 'bg-gradient-to-l from-amber-300 via-yellow-400 to-amber-500 text-slate-950 shadow-amber-500/40',
+      };
+    case 'pack_builder2':
+      return {
+        text: 'دائم للأبد 👷‍♂️',
+        cls: 'bg-gradient-to-l from-cyan-400 to-emerald-400 text-slate-950 shadow-cyan-500/35',
+      };
+    default:
+      return fallback
+        ? {
+            text: fallback,
+            cls: 'bg-gradient-to-l from-amber-400 to-orange-500 text-slate-950',
+          }
+        : null;
+  }
+}
+
 export const PaymentShopModal: React.FC = () => {
   const activeModal = useGameStore((s) => s.activeModal);
   const closeModal = useGameStore((s) => s.closeModal);
   const player = useGameStore((s) => s.player);
+  const computed = useGameStore((s) => s.computed);
+  const busyAction = useGameStore((s) => s.busyAction);
   const pushToast = useGameStore((s) => s.pushToast);
   const syncWithServer = useGameStore((s) => s.syncWithServer);
+  const performGemAction = useGameStore((s) => s.performGemAction);
 
-  const [tab, setTab] = useState<'shop' | 'orders'>('shop');
+  const [tab, setTab] = useState<'shop' | 'gems' | 'orders'>('shop');
   const [selectedSkuId, setSelectedSkuId] = useState<SkuId>('pack_fakka');
   const [method, setMethod] = useState<PaymentMethod>('instapay');
+  const [buyingGemAction, setBuyingGemAction] = useState<GemActionType | null>(null);
 
   // Step 2 active order checkout
   const [activeOrder, setActiveOrder] = useState<PaymentOrder | null>(null);
@@ -110,6 +152,21 @@ export const PaymentShopModal: React.FC = () => {
   }, [activeModal, tab, loadMyOrders]);
 
   if (activeModal !== 'shop' || !player) return null;
+
+  async function handleGemPurchase(action: GemActionType, costGems: number) {
+    if (!player) return;
+    if (player.gems < costGems) {
+      pushToast('محتاج جواهر أكتر؟ اشحن فوراً بإنستاباي أو فودافون كاش! 💎', 'info');
+      setTab('shop');
+      return;
+    }
+    setBuyingGemAction(action);
+    try {
+      await performGemAction(action);
+    } finally {
+      setBuyingGemAction(null);
+    }
+  }
 
   async function handleCopy(key: string, value: string, labelAr: string) {
     const ok = await copyToClipboard(value);
@@ -222,44 +279,61 @@ export const PaymentShopModal: React.FC = () => {
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
-          <div>
-            <h2 className="text-lg font-black text-white flex items-center gap-2">
-              <ShoppingBag className="h-5 w-5 text-cyan-400" />
-              <span>متجر الشحن (إنستاباي &amp; فودافون كاش)</span>
+        <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3.5">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
+              <ShoppingBag className="h-5 w-5 text-cyan-400 shrink-0" />
+              <span className="truncate">متجر المعلم والجواهر</span>
             </h2>
             <p className="text-[11px] font-semibold text-slate-400">
-              أسعار مصرية بالجنيه • تفعيل فوري بعد مراجعة الإيصال
+              شحن فوري بإنستاباي وفودافون كاش • صرف جواهر فوري 💎
             </p>
           </div>
-          <button
-            type="button"
-            onClick={closeModal}
-            className="rounded-xl bg-slate-800/80 p-2 text-slate-300 hover:text-white"
-            aria-label="إغلاق"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="inline-flex items-center gap-1 rounded-xl border border-fuchsia-400/40 bg-fuchsia-950/60 px-2.5 py-1 text-xs font-black text-fuchsia-200">
+              <Gem className="h-3.5 w-3.5 text-fuchsia-300" />
+              <span className="tabular-nums">{formatNumber(player.gems)}</span>
+            </div>
+            <button
+              type="button"
+              onClick={closeModal}
+              className="rounded-xl bg-slate-800/80 p-2 text-slate-300 hover:text-white"
+              aria-label="إغلاق"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Top Tabs */}
         <div className="px-4 pt-3">
-          <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-950/80 p-1.5 border border-white/10">
+          <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-slate-950/80 p-1.5 border border-white/10">
             <button
               type="button"
               onClick={() => setTab('shop')}
-              className={`rounded-xl py-2 text-xs sm:text-sm font-black transition ${
+              className={`rounded-xl py-2 px-1.5 text-[11px] sm:text-xs font-black transition ${
                 tab === 'shop'
                   ? 'bg-gradient-to-l from-cyan-400 to-blue-500 text-slate-950 shadow'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              الباقات والشحن 💎
+              شحن InstaPay 💳
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('gems')}
+              className={`rounded-xl py-2 px-1.5 text-[11px] sm:text-xs font-black transition ${
+                tab === 'gems'
+                  ? 'bg-gradient-to-l from-fuchsia-400 to-violet-500 text-slate-950 shadow'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              متجر الجواهر 💎
             </button>
             <button
               type="button"
               onClick={() => setTab('orders')}
-              className={`rounded-xl py-2 text-xs sm:text-sm font-black transition ${
+              className={`rounded-xl py-2 px-1.5 text-[11px] sm:text-xs font-black transition ${
                 tab === 'orders'
                   ? 'bg-gradient-to-l from-amber-400 to-orange-500 text-slate-950 shadow'
                   : 'text-slate-300 hover:text-white'
@@ -465,28 +539,58 @@ export const PaymentShopModal: React.FC = () => {
             ) : (
               /* STEP 1: Pick Pack & Payment Method */
               <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* High-Value Benefits Strip: VIP + 2nd Builder */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="rounded-2xl border border-amber-400/35 bg-gradient-to-l from-amber-500/15 via-slate-900/90 to-slate-950/90 p-2.5">
+                    <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
+                      <Crown className="h-3.5 w-3.5 shrink-0" />
+                      <span>VIP المعلم الذهبي</span>
+                    </div>
+                    <ul className="mt-1 space-y-0.5 text-[10px] font-bold text-slate-200">
+                      <li>• +{VIP_BONUSES.passiveIncomeBonusPct}% أرباح وكاش أوفلاين</li>
+                      <li>• تاج ذهبي مميز + ثيم نيون حصري</li>
+                      <li>• أسرع تطور (-{VIP_BONUSES.upgradeTimeReductionPct}% وقت) و +{VIP_BONUSES.orderRewardBonusPct}% مكافآت</li>
+                    </ul>
+                  </div>
+
+                  <div className="rounded-2xl border border-cyan-400/35 bg-gradient-to-l from-cyan-500/15 via-slate-900/90 to-slate-950/90 p-2.5">
+                    <div className="flex items-center gap-1.5 text-xs font-black text-cyan-300">
+                      <Hammer className="h-3.5 w-3.5 shrink-0" />
+                      <span>الفني التاني الدائم</span>
+                    </div>
+                    <ul className="mt-1 space-y-0.5 text-[10px] font-bold text-slate-200">
+                      <li>• ابني وطور محطتين في نفس الوقت للأبد!</li>
+                      <li>• ضاعف سرعة توسّع قهوتك والسايبر</li>
+                      <li>• يشمل +100 جوهرة هدية فورية 💎</li>
+                    </ul>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   {PAYMENT_SKU_LIST.map((sku) => {
                     const isSelected = selectedSkuId === sku.id;
                     const alreadyOwned =
                       sku.id === 'pack_builder2' && player.builderSlots >= 2;
+                    const highlightBadge = getPackHighlightBadge(sku.id, sku.badgeAr);
                     return (
                       <button
                         key={sku.id}
                         type="button"
                         disabled={alreadyOwned}
                         onClick={() => setSelectedSkuId(sku.id)}
-                        className={`relative rounded-2xl border p-3.5 text-right transition ${
+                        className={`relative rounded-2xl border p-3.5 pt-4 text-right transition ${
                           alreadyOwned
                             ? 'border-emerald-500/30 bg-emerald-950/25 opacity-70 cursor-not-allowed'
                             : isSelected
-                              ? 'border-amber-400 bg-gradient-to-b from-amber-500/20 to-slate-900 ring-2 ring-amber-400/40'
+                              ? 'border-amber-400 bg-gradient-to-b from-amber-500/20 to-slate-900 ring-2 ring-amber-400/45 shadow-lg shadow-amber-500/15'
                               : 'border-white/10 bg-slate-900/85 hover:border-white/25'
                         }`}
                       >
-                        {sku.badgeAr && (
-                          <span className="absolute -top-2.5 left-3 rounded-full bg-gradient-to-l from-amber-400 to-orange-500 px-2.5 py-0.5 text-[10px] font-black text-slate-950 shadow">
-                            {sku.badgeAr}
+                        {highlightBadge && (
+                          <span
+                            className={`absolute -top-2.5 left-3 rounded-full px-2.5 py-0.5 text-[10px] font-black shadow ${highlightBadge.cls}`}
+                          >
+                            {highlightBadge.text}
                           </span>
                         )}
 
@@ -540,7 +644,7 @@ export const PaymentShopModal: React.FC = () => {
                 {/* Payment Method Picker */}
                 <div className="rounded-2xl border border-white/10 bg-slate-950/75 p-3">
                   <div className="mb-2 text-xs font-extrabold text-slate-300">
-                    اختر طريقة الدفع المناسبة لك:
+                    شحن بالـ InstaPay / Vodafone Cash 💳 — اختر طريقتك:
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -590,6 +694,96 @@ export const PaymentShopModal: React.FC = () => {
                 </button>
               </div>
             )
+          ) : tab === 'gems' ? (
+            /* SPEND GEMS TAB (متجر الجواهر السريع 💎) */
+            <div className="space-y-3.5 animate-pop-in">
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-fuchsia-400/35 bg-gradient-to-l from-fuchsia-950/55 to-slate-900/90 px-3.5 py-2.5">
+                <div>
+                  <div className="flex items-center gap-1.5 text-sm font-black text-white">
+                    <Flame className="h-4 w-4 text-fuchsia-300" />
+                    <span>متجر الجواهر السريع 💎</span>
+                  </div>
+                  <p className="text-[11px] font-semibold text-slate-300">
+                    استغل جواهرك فوراً لتقوية قهوتك والسيطرة على الرانك
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTab('shop')}
+                  className="clash-btn-gold shrink-0 rounded-xl px-3 py-1.5 text-[11px] font-black text-slate-950"
+                >
+                  اشحن 💎
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {GEM_SHOP_ITEM_LIST.map((item) => {
+                  const canAfford = player.gems >= item.costGems;
+                  const isItemBusy = buyingGemAction === item.id || Boolean(busyAction);
+                  const vaultCoins =
+                    item.id === 'coin_vault'
+                      ? getCoinVaultAmount(computed?.hqLevel ?? 1)
+                      : null;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="relative flex flex-col justify-between rounded-2xl border border-fuchsia-400/25 bg-gradient-to-b from-slate-900/95 to-slate-950/95 p-3.5 shadow-lg"
+                    >
+                      {item.badgeAr && (
+                        <span className="absolute -top-2.5 left-3 rounded-full bg-gradient-to-l from-fuchsia-400 to-violet-500 px-2.5 py-0.5 text-[10px] font-black text-slate-950 shadow">
+                          {item.badgeAr}
+                        </span>
+                      )}
+
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-slate-950/90 text-lg">
+                              {item.icon}
+                            </span>
+                            <h4 className="text-sm font-black text-white leading-tight">
+                              {item.nameAr}
+                            </h4>
+                          </div>
+                          <span className="inline-flex items-center gap-0.5 rounded-lg border border-fuchsia-400/40 bg-fuchsia-500/20 px-2 py-0.5 text-xs font-black text-fuchsia-200 shrink-0">
+                            {item.costGems} 💎
+                          </span>
+                        </div>
+
+                        <p className="mt-2 text-[11px] font-semibold text-slate-300 leading-snug">
+                          {item.descriptionAr}
+                        </p>
+
+                        {vaultCoins !== null && (
+                          <div className="mt-2 inline-flex items-center gap-1 rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-black text-emerald-300">
+                            <Zap className="h-3 w-3" />
+                            <span>تحصل فوراً على +{formatNumber(vaultCoins)} جنيه</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={isItemBusy}
+                        onClick={() => void handleGemPurchase(item.id, item.costGems)}
+                        className={`mt-3 w-full rounded-xl py-2 px-3 text-xs font-black transition active:scale-[0.98] disabled:opacity-50 ${
+                          canAfford
+                            ? 'clash-btn-violet text-white'
+                            : 'clash-btn-gold text-slate-950'
+                        }`}
+                      >
+                        {buyingGemAction === item.id
+                          ? 'جاري التفعيل...'
+                          : canAfford
+                            ? `تفعيل فوري (${item.costGems} 💎)`
+                            : `اشحن جواهر (${item.costGems} 💎) 💳`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           ) : (
             /* MY ORDERS TAB */
             <div className="space-y-3">

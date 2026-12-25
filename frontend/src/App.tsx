@@ -25,6 +25,7 @@ import {
   type ActiveLiveEvent,
   type ServedCustomerOrderPayload,
 } from './game/AhwaCyberCanvas';
+import { initAudioOnFirstGesture } from './game/ahwaAudio';
 import { useGameStore, type BeforeInstallPromptEvent } from './store/useGameStore';
 
 export const App: React.FC = () => {
@@ -74,8 +75,9 @@ export const App: React.FC = () => {
     [serveCustomerOrder],
   );
 
-  // Wire global online/offline listeners, API network/auth subscriptions, and PWA install prompt
+  // Wire global online/offline listeners, API network/auth subscriptions, audio gesture unlock, and PWA install prompt
   useEffect(() => {
+    initAudioOnFirstGesture();
     const handleOnline = () => {
       setOnlineStatus(true, null);
       if (useGameStore.getState().token) {

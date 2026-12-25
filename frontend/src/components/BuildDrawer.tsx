@@ -28,13 +28,16 @@ export const BuildDrawer: React.FC = () => {
   const stations = useGameStore((s) => s.stations);
   const computed = useGameStore((s) => s.computed);
   const startPlacement = useGameStore((s) => s.startPlacement);
+  const openModal = useGameStore((s) => s.openModal);
 
   const [tab, setTab] = useState<'ahwa' | 'cyber'>('ahwa');
 
   if (activeModal !== 'build' || !player || !computed) return null;
 
   const zoneStations = STATION_LIST.filter((s) => s.zone === tab);
-  const hasFreeBuilder = computed.activeBuildersUsed < computed.builderSlots;
+  const buildersTotal = computed.builderSlots;
+  const buildersFree = Math.max(0, buildersTotal - computed.activeBuildersUsed);
+  const hasFreeBuilder = buildersFree > 0;
 
   function renderStationCard(cfg: StationConfig) {
     if (!player || !computed) return null;
@@ -211,11 +214,24 @@ export const BuildDrawer: React.FC = () => {
           </div>
         </div>
 
-        {!hasFreeBuilder && (
-          <div className="mx-4 mt-2.5 rounded-xl border border-orange-400/40 bg-orange-950/45 px-3 py-2 text-xs font-bold text-orange-200">
-            ⚠️ كل الصنايعية مشغولين حالياً! استنى التطوير يخلص أو افتح "الفني التاني" من المتجر.
+        {buildersFree === 0 && buildersTotal < 2 ? (
+          <div className="mx-4 mt-2.5 flex items-center justify-between gap-2.5 rounded-2xl border border-amber-400/60 bg-gradient-to-l from-amber-500/25 via-orange-500/20 to-slate-900/95 px-3.5 py-2.5 shadow-lg shadow-amber-500/15">
+            <div className="min-w-0 flex-1 text-xs font-black text-amber-100 leading-snug">
+              👷‍♂️ الفني مشغول حالياً — افتح الفني التاني الدائم وابني محطتين معاً!
+            </div>
+            <button
+              type="button"
+              onClick={() => openModal('shop')}
+              className="clash-btn-gold shrink-0 rounded-xl px-3 py-1.5 text-xs font-black text-slate-950 shadow active:scale-95 transition"
+            >
+              افتح الآن ⚡
+            </button>
           </div>
-        )}
+        ) : !hasFreeBuilder ? (
+          <div className="mx-4 mt-2.5 rounded-xl border border-orange-400/40 bg-orange-950/45 px-3 py-2 text-xs font-bold text-orange-200">
+            ⚠️ كل الصنايعية مشغولين حالياً! استنى التطوير يخلص أو سرّع التطوير بالجواهر.
+          </div>
+        ) : null}
 
         {/* Station List */}
         <div className="custom-scroll flex-1 space-y-3 overflow-y-auto p-4">

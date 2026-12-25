@@ -3,8 +3,11 @@
 // =============================================================================
 
 import {
+  GEM_SHOP_ITEMS,
   STATIONS_CONFIG,
+  VIP_BONUSES,
   computeGemSpeedupCost,
+  getCoinVaultAmount,
   getEffectiveUpgradeDurationSec,
   getStationLevelConfig,
   isGridPlacementValid,
@@ -18,6 +21,9 @@ import type {
   FinishUpgradeRequest,
   FinishUpgradeResponse,
   GameSyncResponse,
+  GemActionRequest,
+  GemActionResponse,
+  GemActionType,
   HypeBoostRequest,
   HypeBoostResponse,
   MoveStationRequest,
@@ -1001,8 +1007,14 @@ gameRoutes.post('/serve-order', async (c) => {
   const hypeState = hypeBoostByPlayer.get(playerId);
   const rushHourActive = Boolean(hypeState && hypeState.endsAt > nowMs);
   const rushMult = rushHourActive ? 1.5 : 1;
+  const vipOrderMult = synced.computed.isVipActive
+    ? 1 + VIP_BONUSES.orderRewardBonusPct / 100
+    : 1;
 
-  const rewardCoins = Math.max(15, Math.round((cfg.baseCoins * hqScale + incomeBonus) * comboMult * rushMult));
+  const rewardCoins = Math.max(
+    15,
+    Math.round((cfg.baseCoins * hqScale + incomeBonus) * comboMult * rushMult * vipOrderMult),
+  );
   const rewardXp = 5 + combo * 2;
 
   // Award +1 gem on every 5th combo (combo 5 or 10), rate-limited to once per 30s to prevent farming
@@ -1150,6 +1162,164 @@ gameRoutes.post('/hype-boost', async (c) => {
     endsAt: new Date(endsAtMs).toISOString(),
     cooldownEndsAt: new Date(cooldownEndsAtMs).toISOString(),
     messageAr: `🔥 ساعة الذروة اشتغلت لمدة 60 ثانية! +${rewardCoins} جنيه فوري وبونص x1.5 على كل طلبات الزباين!`,
+    state,
+  };
+  return c.json(response, 200);
+});
+
+// -----------------------------------------------------------------------------
+// POST /api/game/gem-action
+// Direct Gem Sinks: shield_24h | refill_raids | reset_rush | coin_vault
+// -----------------------------------------------------------------------------
+const VALID_GEM_ACTIONS = new Set<GemActionType>([
+  'shield_24h',
+  'refill_raids',
+  'reset_rush',
+  'coin_vault',
+]);
+
+gameRoutes.post('/gem-action', async (c) => {
+  const playerId = c.get('playerId');
+  let body: Partial<GemActionRequest>;
+  try {
+    body = await c.req.json<Partial<GemActionRequest>>();
+  } catch {
+    return c.json(
+      { ok: false as const, error: 'Invalid JSON body', code: 'INVALID_JSON', messageAr: 'بيانات غير صالحة.' },
+      400,
+    );
+  }
+
+  const action = body.action as GemActionType | undefined;
+  if (!action || !VALID_GEM_ACTIONS.has(action)) {
+    return c.json(
+      {
+        ok: false as const,
+        error: 'Valid action (shield_24h | refill_raids | reset_rush | coin_vault) is required',
+        code: 'INVALID_GEM_ACTION',
+        messageAr: 'إجراء الجواهر غير صالح.',
+      },
+      400,
+    );
+  }
+
+  const item = GEM_SHOP_ITEMS[action];
+  const nowMs = Date.now();
+  const synced = await loadAndAutoCompletePlayer(c.env, playerId, { nowMs });
+  if (!synced) {
+    return c.json(
+      { ok: false as const, error: 'Player not found', code: 'PLAYER_NOT_FOUND', messageAr: 'لم يتم العثور على الحساب.' },
+      404,
+    );
+  }
+
+  const { playerRow, computed } = synced;
+  if (playerRow.gems < item.costGems) {
+    return c.json(
+      {
+        ok: false as const,
+        error: `Insufficient gems (need ${item.costGems}, have ${playerRow.gems})`,
+        code: 'INSUFFICIENT_GEMS',
+        messageAr: `محتاج ${item.costGems} جوهرة لـ "${item.nameAr}" (معاك ${playerRow.gems} جوهرة). اشحن جواهر من المتجر!`,
+      },
+      400,
+    );
+  }
+
+  let coinsAdded: number | undefined;
+  let shieldUntilMs: number | undefined;
+  let rushCooldownReset: boolean | undefined;
+  let raidsRefilled: number | undefined;
+  let messageAr = `تم تفعيل "${item.nameAr}" بنجاح!`;
+
+  let updateRes: D1Result;
+  if (action === 'shield_24h') {
+    const baseMs = Math.max(nowMs, playerRow.shield_until ?? 0);
+    shieldUntilMs = baseMs + 24 * 60 * 60 * 1000;
+    updateRes = await c.env.DB.prepare(
+      `UPDATE players
+       SET gems = gems - ?,
+           shield_until = ?,
+           state_version = state_version + 1,
+           updated_at = ?
+       WHERE id = ? AND state_version = ? AND gems >= ?`,
+    )
+      .bind(item.costGems, shieldUntilMs, nowMs, playerId, playerRow.state_version, item.costGems)
+      .run();
+    messageAr = '🛡️ تم تفعيل درع الحماية لمدة 24 ساعة ضد هجمات PvP!';
+  } else if (action === 'refill_raids') {
+    raidsRefilled = 5;
+    updateRes = await c.env.DB.prepare(
+      `UPDATE players
+       SET gems = gems - ?,
+           daily_raids_count = 0,
+           last_raid_at = NULL,
+           state_version = state_version + 1,
+           updated_at = ?
+       WHERE id = ? AND state_version = ? AND gems >= ?`,
+    )
+      .bind(item.costGems, nowMs, playerId, playerRow.state_version, item.costGems)
+      .run();
+    messageAr = '⚔️ تم إعادة شحن تحديات الـ PvP وتصفير وقت الانتظار!';
+  } else if (action === 'reset_rush') {
+    rushCooldownReset = true;
+    updateRes = await c.env.DB.prepare(
+      `UPDATE players
+       SET gems = gems - ?,
+           state_version = state_version + 1,
+           updated_at = ?
+       WHERE id = ? AND state_version = ? AND gems >= ?`,
+    )
+      .bind(item.costGems, nowMs, playerId, playerRow.state_version, item.costGems)
+      .run();
+    messageAr = '⚡ تم تصفير انتظار ساعة الذروة — جاهزة للتشغيل فوراً!';
+  } else {
+    // coin_vault
+    coinsAdded = getCoinVaultAmount(computed.hqLevel);
+    updateRes = await c.env.DB.prepare(
+      `UPDATE players
+       SET gems = gems - ?,
+           coins = coins + ?,
+           state_version = state_version + 1,
+           updated_at = ?
+       WHERE id = ? AND state_version = ? AND gems >= ?`,
+    )
+      .bind(item.costGems, coinsAdded, nowMs, playerId, playerRow.state_version, item.costGems)
+      .run();
+    messageAr = `💰 فتحت خزنة الكاش الفورية! +${coinsAdded.toLocaleString('en-US')} جنيه في رصيدك!`;
+  }
+
+  if ((updateRes.meta.changes ?? 0) !== 1) {
+    return c.json(
+      {
+        ok: false as const,
+        error: 'State conflict or insufficient gems',
+        code: 'STATE_CONFLICT',
+        messageAr: 'تغير رصيد الجواهر أثناء الطلب، حاول مرة تانية.',
+      },
+      409,
+    );
+  }
+
+  if (action === 'reset_rush') {
+    hypeBoostByPlayer.delete(playerId);
+  }
+
+  const refreshed = await loadAndAutoCompletePlayer(c.env, playerId, { nowMs });
+  if (!refreshed) {
+    return c.json({ ok: false as const, error: 'Player not found', code: 'PLAYER_NOT_FOUND' }, 404);
+  }
+
+  const state = await buildGameStatePayload(c.env, refreshed, { allowSpawnEvent: false });
+  const response: GemActionResponse = {
+    ok: true,
+    action,
+    gemsSpent: item.costGems,
+    ...(coinsAdded !== undefined ? { coinsAdded } : {}),
+    ...(shieldUntilMs !== undefined ? { shieldUntil: new Date(shieldUntilMs).toISOString() } : {}),
+    ...(rushCooldownReset !== undefined ? { rushCooldownReset } : {}),
+    ...(raidsRefilled !== undefined ? { raidsRefilled } : {}),
+    messageAr,
     state,
   };
   return c.json(response, 200);

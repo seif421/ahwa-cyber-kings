@@ -198,6 +198,18 @@ export interface PaymentSkuConfig {
   rewards: SkuRewards;
 }
 
+export type GemActionType = 'shield_24h' | 'refill_raids' | 'reset_rush' | 'coin_vault';
+
+export interface GemShopItemConfig {
+  id: GemActionType;
+  nameAr: string;
+  nameEn: string;
+  descriptionAr: string;
+  icon: string;
+  costGems: number;
+  badgeAr?: string;
+}
+
 // -----------------------------------------------------------------------------
 // 5. Core Domain Entities & Player State
 // -----------------------------------------------------------------------------
@@ -467,6 +479,22 @@ export interface HypeBoostResponse {
   cooldownSec: number;
   endsAt: string;
   cooldownEndsAt: string;
+  messageAr: string;
+  state: GameStatePayload;
+}
+
+export interface GemActionRequest {
+  action: GemActionType;
+}
+
+export interface GemActionResponse {
+  ok: true;
+  action: GemActionType;
+  gemsSpent: number;
+  coinsAdded?: number;
+  shieldUntil?: string | null;
+  rushCooldownReset?: boolean;
+  raidsRefilled?: number;
   messageAr: string;
   state: GameStatePayload;
 }

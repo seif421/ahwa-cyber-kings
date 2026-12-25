@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  GEM_SHOP_ITEMS,
   STATIONS_CONFIG,
   VIP_BONUSES,
   computeEmpireStats,
@@ -10,6 +11,8 @@ import type {
   ComputedEmpireStats,
   CustomerOrderType,
   GameStatePayload,
+  GemActionResponse,
+  GemActionType,
   HypeBoostResponse,
   PlacedStation,
   PlayerProfile,
@@ -110,6 +113,7 @@ interface GameStoreState {
   ) => Promise<ServeOrderResponse | null>;
   triggerHypeBoost: () => Promise<HypeBoostResponse | null>;
   activateRushHour: () => Promise<HypeBoostResponse | null>;
+  performGemAction: (action: GemActionType) => Promise<GemActionResponse | null>;
   launchPvpRaid: (req: PvpRaidRequest) => Promise<PvpRaidResponse>;
 
   selectStation: (station: PlacedStation | null) => void;
@@ -491,6 +495,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         get().pushToast(`مبروك! "${nameAr}" وصل للمستوى ${res.station.level} 🎉`, 'reward');
       }
     } catch (err) {
+      if (err instanceof ApiClientError && err.code === 'INSUFFICIENT_GEMS') {
+        get().openModal('shop');
+      }
       get().pushToast(extractErrorAr(err, 'تعذر إتمام التطوير'), 'error');
     } finally {
       set({ busyAction: null });
@@ -602,6 +609,40 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
   },
 
+  async performGemAction(action) {
+    const { busyAction, player } = get();
+    if (busyAction === 'gem-action') return null;
+
+    const item = GEM_SHOP_ITEMS[action];
+    if (player && player.gems < item.costGems) {
+      get().openModal('shop');
+      get().pushToast(
+        `محتاج ${item.costGems} 💎 لـ "${item.nameAr}" — اشحن جواهر فوراً من المتجر!`,
+        'info',
+      );
+      return null;
+    }
+
+    set({ busyAction: 'gem-action' });
+    try {
+      const res = await apiClient.gemAction({ action });
+      get().applyGameState(res.state);
+      if (res.rushCooldownReset || action === 'reset_rush') {
+        set({ rushHourCooldownEndsAtMs: null });
+      }
+      get().pushToast(res.messageAr, 'reward');
+      return res;
+    } catch (err) {
+      if (err instanceof ApiClientError && err.code === 'INSUFFICIENT_GEMS') {
+        get().openModal('shop');
+      }
+      get().pushToast(extractErrorAr(err, 'تعذر تنفيذ عملية الجواهر'), 'error');
+      return null;
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
   async launchPvpRaid(req) {
     set({ busyAction: 'pvp-raid' });
     try {
@@ -631,12 +672,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   pushToast(messageAr, kind = 'info') {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const durationMs = kind === 'error' ? 2800 : 2200;
     set((prev) => ({
-      toasts: [...prev.toasts.slice(-3), { id, messageAr, kind }],
+      toasts: [...prev.toasts.slice(-1), { id, messageAr, kind }],
     }));
     window.setTimeout(() => {
       get().dismissToast(id);
-    }, 3800);
+    }, durationMs);
   },
 
   dismissToast(id) {

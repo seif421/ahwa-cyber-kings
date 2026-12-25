@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Coins,
   Crown,
@@ -10,9 +10,17 @@ import {
   Plus,
   Shield,
   Trophy,
+  Volume2,
+  VolumeX,
   Zap,
 } from 'lucide-react';
 import { GOVERNORATES_MAP } from '@shared/gameConfig';
+import {
+  initAudioOnFirstGesture,
+  isMuted,
+  subscribeAudio,
+  toggleMute,
+} from '../game/ahwaAudio';
 import { useGameStore } from '../store/useGameStore';
 import { formatCompactNumber } from '../utils/format';
 
@@ -26,6 +34,13 @@ export const TopHud: React.FC = () => {
   const logout = useGameStore((s) => s.logout);
   const rushHourEndsAtMs = useGameStore((s) => s.rushHourEndsAtMs);
   const tickMs = useGameStore((s) => s.tickMs);
+
+  const [muted, setMuted] = useState<boolean>(() => isMuted());
+
+  useEffect(() => {
+    initAudioOnFirstGesture();
+    return subscribeAudio(setMuted);
+  }, []);
 
   if (!player || !computed) return null;
 
@@ -82,8 +97,27 @@ export const TopHud: React.FC = () => {
             </div>
           </div>
 
-          {/* Quick Utility Buttons (Install, Admin, Logout) */}
+          {/* Quick Utility Buttons (Music, Install, Admin, Logout) */}
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => toggleMute()}
+              title={muted ? 'تشغيل موسيقى القهوة' : 'كتم الموسيقى'}
+              aria-label={muted ? 'تشغيل موسيقى القهوة' : 'كتم الموسيقى'}
+              aria-pressed={!muted}
+              className={`glass-panel flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-extrabold active:scale-95 transition ${
+                muted
+                  ? 'border-slate-700/80 text-slate-400 hover:border-amber-400/50 hover:text-amber-200'
+                  : 'border-amber-400/45 text-amber-200 hover:border-amber-300'
+              }`}
+            >
+              {muted ? (
+                <VolumeX className="h-3.5 w-3.5 text-slate-400" />
+              ) : (
+                <Volume2 className="h-3.5 w-3.5 text-amber-300" />
+              )}
+              <span className="hidden sm:inline">{muted ? 'صامت' : 'موسيقى'}</span>
+            </button>
             <button
               type="button"
               onClick={() => openModal('install')}

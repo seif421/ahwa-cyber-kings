@@ -4,7 +4,6 @@ import {
   Clock,
   Coins,
   Flame,
-  Gem,
   Move,
   ShieldCheck,
   Sparkles,
@@ -14,6 +13,7 @@ import {
 } from 'lucide-react';
 import {
   STATIONS_CONFIG,
+  VIP_BONUSES,
   computeGemSpeedupCost,
   getEffectiveUpgradeDurationSec,
   getStationLevelConfig,
@@ -36,6 +36,8 @@ export const StationInspector: React.FC = () => {
   const upgradeStation = useGameStore((s) => s.upgradeStation);
   const finishUpgrade = useGameStore((s) => s.finishUpgrade);
   const startMove = useGameStore((s) => s.startMove);
+  const openModal = useGameStore((s) => s.openModal);
+  const pushToast = useGameStore((s) => s.pushToast);
 
   if (!selectedStationId || !player || !computed) return null;
 
@@ -232,16 +234,41 @@ export const StationInspector: React.FC = () => {
                   )}
                   <button
                     type="button"
-                    disabled={Boolean(busyAction) || player.gems < gemCost}
-                    onClick={() => void finishUpgrade(station.id, { useGems: true })}
-                    className="flex-1 clash-btn-violet rounded-xl py-2 px-3 text-xs font-black text-white flex items-center justify-center gap-1 disabled:opacity-50"
+                    disabled={Boolean(busyAction)}
+                    onClick={() => {
+                      if (player.gems < gemCost) {
+                        pushToast(
+                          'محتاج جواهر أكتر؟ اشحن فوراً بإنستاباي أو فودافون كاش!',
+                          'info',
+                        );
+                        selectStation(null);
+                        openModal('shop');
+                        return;
+                      }
+                      void finishUpgrade(station.id, { useGems: true });
+                    }}
+                    className={`flex-1 rounded-xl py-2.5 px-3 text-xs sm:text-sm font-black text-white flex items-center justify-center gap-1.5 shadow-lg transition active:scale-[0.98] disabled:opacity-50 ${
+                      player.gems >= gemCost
+                        ? 'clash-btn-violet ring-2 ring-fuchsia-300/60 shadow-fuchsia-500/30'
+                        : 'bg-gradient-to-l from-fuchsia-600 via-purple-600 to-amber-500 ring-2 ring-amber-300/60 shadow-amber-500/25'
+                    }`}
                   >
-                    <Gem className="h-3.5 w-3.5 text-fuchsia-200" />
-                    <span>تسريع الآن ({gemCost} جوهرة)</span>
+                    <Zap className="h-4 w-4 text-amber-300 shrink-0" />
+                    <span>⚡ تسريع فوري ({gemCost} 💎)</span>
+                    {player.gems < gemCost && (
+                      <span className="rounded-md bg-slate-950/60 px-1.5 py-0.5 text-[10px] font-black text-amber-200">
+                        اشحن
+                      </span>
+                    )}
                   </button>
                 </>
               )}
             </div>
+            {remainingSec > 0 && player.gems < gemCost && (
+              <p className="mt-1.5 text-center text-[10px] font-bold text-amber-200/90">
+                محتاج جواهر أكتر؟ اضغط للشحن الفوري بإنستاباي أو فودافون كاش 💎
+              </p>
+            )}
           </div>
         )}
 
@@ -272,7 +299,7 @@ export const StationInspector: React.FC = () => {
                       ? 'كل الصنايعية مشغولين حالياً'
                       : !hasEnoughCoins
                         ? 'الرصيد غير كافي'
-                        : `المدة: ${formatDurationAr(nextDurationSec)}${computed.isVipActive ? ' (خصم VIP -20%)' : ''}`}
+                        : `المدة: ${formatDurationAr(nextDurationSec)}${computed.isVipActive ? ` (خصم VIP -${VIP_BONUSES.upgradeTimeReductionPct}%)` : ''}`}
                 </div>
               </button>
             )
