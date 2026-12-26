@@ -292,7 +292,7 @@ export const PvpModal: React.FC = () => {
                           الرهان: {formatNumber(target.stakeCoins ?? target.hqLevel * 3_000)} ج
                         </div>
                         <div className="mt-0.5 text-[11px] font-bold text-emerald-300">
-                          مكسب +{formatNumber(target.estimatedLootCoins)} ج
+                          الجائزة: {formatNumber((target.stakeCoins ?? target.hqLevel * 3_000) + target.estimatedLootCoins)} ج
                         </div>
                       </div>
                     </div>
