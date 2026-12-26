@@ -204,30 +204,18 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* Matchup Header */}
-      <div className="rounded-2xl border border-white/10 bg-slate-950/90 p-3 shadow-lg">
+      {/* Clean Matchup Header: Only the two PvP user names */}
+      <div className="rounded-2xl border border-white/10 bg-slate-950/90 px-4 py-2.5 shadow-lg">
         <div className="flex items-center justify-between gap-2 text-xs">
           <div className="min-w-0 text-right">
             <div className="truncate font-black text-cyan-300">{playerName}</div>
             <div className="text-[10px] font-bold text-slate-400">{playerGovName}</div>
           </div>
-          <div className="rounded-full border border-amber-400/40 bg-amber-500/15 px-3 py-1 text-[11px] font-black text-amber-200 whitespace-nowrap">
-            تحدي القهوة ⚔️
-          </div>
+          <span className="text-xs font-black text-slate-500">VS</span>
           <div className="min-w-0 text-left">
             <div className="truncate font-black text-amber-300">{target.username}</div>
             <div className="text-[10px] font-bold text-slate-400">{rivalGovName}</div>
           </div>
-        </div>
-
-        {/* Type Matchup Legend */}
-        <div className="mt-2 flex flex-wrap items-center justify-center gap-2 rounded-xl bg-slate-900/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-300">
-          <span>⚡ خدمة سريعة &gt; 📦 طلبات تقيلة</span>
-          <span className="text-slate-600">•</span>
-          <span>📦 طلبات تقيلة &gt; 💨 شيشة</span>
-          <span className="text-slate-600">•</span>
-          <span>💨 شيشة &gt; ⚡ خدمة سريعة</span>
-          <span className="text-emerald-300 font-black">(×1.3 / ×0.7)</span>
         </div>
       </div>
 
@@ -332,7 +320,7 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
             <div className="mb-2 text-[11px] font-black text-cyan-300">
               اختر شخصية للجولة {activeSlotIdx + 1}:
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-36 overflow-y-auto pr-0.5">
               {rosterSlots.map((slot) => {
                 const inSlotIdx = selectedLineup.indexOf(slot.characterId);
                 const meta = DUEL_STYLE_META[slot.duelStyle];
@@ -372,8 +360,8 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
             </div>
           </div>
 
-          {/* Clean Action Buttons (no obscuring sentence bar!) */}
-          <div className="grid grid-cols-[1fr_auto] gap-2 pt-1">
+          {/* Sticky Start Battle Button (always visible!) */}
+          <div className="sticky bottom-0 z-20 -mx-1 px-1 pt-2 pb-1 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 grid grid-cols-[1fr_auto] gap-2">
             <button
               type="button"
               onClick={() => void handleCommitDuel()}

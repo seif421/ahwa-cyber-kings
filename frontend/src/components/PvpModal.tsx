@@ -198,44 +198,6 @@ export const PvpModal: React.FC = () => {
           />
         ) : (
           <div className="custom-scroll flex-1 overflow-y-auto p-4 space-y-3">
-            {/* Status Strip & 3-Round Format Banner */}
-            <div className="rounded-2xl bg-slate-950/75 border border-white/10 p-3 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-                <span className="text-slate-300">
-                  التحديات المتبقية اليوم:{' '}
-                  <span className="text-amber-300 font-black">
-                    {data?.dailyRaidsRemaining ?? '—'}
-                  </span>
-                </span>
-                {cooldownSec > 0 ? (
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 border border-rose-400/40 px-2 py-0.5 text-rose-200 tabular-nums">
-                    <Clock className="h-3.5 w-3.5" />
-                    تهدئة: {formatDurationAr(cooldownSec)}
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-emerald-300">
-                    <Sparkles className="h-3.5 w-3.5" />
-                    جاهز للتحدي الآن!
-                  </span>
-                )}
-              </div>
-
-              <div className="grid grid-cols-3 gap-1.5 text-center">
-                <div className="rounded-xl border border-amber-400/25 bg-amber-950/30 px-2 py-1.5">
-                  <div className="text-[11px] font-black text-amber-200">1. أجواء القهوة ☕</div>
-                  <div className="text-[9px] font-semibold text-slate-400">كروت تكتيك</div>
-                </div>
-                <div className="rounded-xl border border-cyan-400/25 bg-cyan-950/30 px-2 py-1.5">
-                  <div className="text-[11px] font-black text-cyan-200">2. بطولة السايبر 🎮</div>
-                  <div className="text-[9px] font-semibold text-slate-400">خطة السكواد</div>
-                </div>
-                <div className="rounded-xl border border-rose-400/25 bg-rose-950/30 px-2 py-1.5">
-                  <div className="text-[11px] font-black text-rose-200">3. ماتش القمة ⚡</div>
-                  <div className="text-[9px] font-semibold text-slate-400">مؤشر الضربة القاضية</div>
-                </div>
-              </div>
-            </div>
-
             {errorMsg && (
               <div className="rounded-xl border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-xs font-bold text-rose-200">
                 {errorMsg}

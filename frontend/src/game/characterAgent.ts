@@ -150,8 +150,8 @@ const FIGHT_SPECTATOR_PHRASES = [
   'حوش يا معلم حنفي! 😰',
 ];
 
-const FIGHT_INTERVAL_MIN_SEC = 35;
-const FIGHT_INTERVAL_MAX_SEC = 55;
+const FIGHT_INTERVAL_MIN_SEC = 300;
+const FIGHT_INTERVAL_MAX_SEC = 300;
 
 const BUBBLE_DEFAULT_DURATION = 5.2; // ~5.2 seconds visibility
 const BUBBLE_FADE_IN_SEC = 0.28;
