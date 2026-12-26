@@ -16,6 +16,7 @@ import {
   VIP_BONUSES,
   computeGemSpeedupCost,
   getEffectiveUpgradeDurationSec,
+  getGemCostForCoins,
   getStationLevelConfig,
 } from '@shared/gameConfig';
 import type { StationLevel } from '@shared/types';
@@ -69,7 +70,11 @@ export const StationInspector: React.FC = () => {
   const blockedByHq =
     station.type !== 'cafe_hq' && nextLvlCfg !== null && nextLevel > computed.hqLevel;
   const hasEnoughCoins = nextLvlCfg !== null && player.coins >= nextLvlCfg.costCoins;
+  const upgradeGemCost = nextLvlCfg ? getGemCostForCoins(nextLvlCfg.costCoins) : 0;
+  const hasEnoughGems = nextLvlCfg !== null && player.gems >= upgradeGemCost;
   const canUpgrade = !isWorking && !isMaxLevel && !blockedByHq && hasEnoughCoins && hasFreeBuilder;
+  const canUpgradeWithGems =
+    !isWorking && !isMaxLevel && !blockedByHq && hasEnoughGems && hasFreeBuilder;
 
   const nextDurationSec = nextLvlCfg
     ? getEffectiveUpgradeDurationSec(station.type, nextLevel, computed.isVipActive)
@@ -280,28 +285,49 @@ export const StationInspector: React.FC = () => {
                 وصل لأعلى مستوى (MAX) 👑
               </div>
             ) : (
-              <button
-                type="button"
-                disabled={!canUpgrade || Boolean(busyAction)}
-                onClick={() => void upgradeStation(station.id)}
-                className="flex-1 clash-btn-gold rounded-2xl py-2.5 px-3 text-slate-950 disabled:opacity-50 disabled:grayscale"
-              >
-                <div className="flex items-center justify-center gap-1.5 text-xs sm:text-sm font-black">
-                  <ArrowUpCircle className="h-4 w-4" />
-                  <span>تطوير Lv.{nextLevel}</span>
-                  <span>•</span>
-                  <span>{formatNumber(nextLvlCfg?.costCoins ?? 0)} جنيه</span>
-                </div>
-                <div className="mt-0.5 text-[10px] font-bold text-slate-900/85">
-                  {blockedByHq
-                    ? `يتطلب تطوير خزنة المعلم لمستوى ${nextLevel}`
-                    : !hasFreeBuilder
-                      ? 'كل الصنايعية مشغولين حالياً'
-                      : !hasEnoughCoins
-                        ? 'الرصيد غير كافي'
-                        : `المدة: ${formatDurationAr(nextDurationSec)}${computed.isVipActive ? ` (خصم VIP -${VIP_BONUSES.upgradeTimeReductionPct}%)` : ''}`}
-                </div>
-              </button>
+              <div className="flex-1 flex items-center gap-1.5 min-w-0">
+                <button
+                  type="button"
+                  disabled={!canUpgrade || Boolean(busyAction)}
+                  onClick={() => void upgradeStation(station.id, 'coins')}
+                  className="flex-1 clash-btn-gold rounded-2xl py-2.5 px-2.5 text-slate-950 disabled:opacity-50 disabled:grayscale min-w-0"
+                >
+                  <div className="flex items-center justify-center gap-1 text-xs sm:text-sm font-black">
+                    <ArrowUpCircle className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Lv.{nextLevel}</span>
+                    <span>•</span>
+                    <span dir="ltr" className="tabular-nums">
+                      {formatNumber(nextLvlCfg?.costCoins ?? 0)}
+                    </span>
+                    <span>ج</span>
+                  </div>
+                  <div className="mt-0.5 text-[10px] font-bold text-slate-900/85 truncate">
+                    {blockedByHq
+                      ? `يتطلب خزنة Lv.${nextLevel}`
+                      : !hasFreeBuilder
+                        ? 'كل الصنايعية مشغولين'
+                        : !hasEnoughCoins
+                          ? 'الرصيد غير كافي'
+                          : `${formatDurationAr(nextDurationSec)}${computed.isVipActive ? ` (VIP -${VIP_BONUSES.upgradeTimeReductionPct}%)` : ''}`}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  disabled={!canUpgradeWithGems || Boolean(busyAction)}
+                  onClick={() => void upgradeStation(station.id, 'gems')}
+                  className="clash-btn-violet rounded-2xl py-2.5 px-3 text-white disabled:opacity-50 disabled:grayscale shrink-0"
+                >
+                  <div className="flex items-center justify-center gap-1 text-xs sm:text-sm font-black">
+                    <span dir="ltr" className="tabular-nums">
+                      {formatNumber(upgradeGemCost)}
+                    </span>
+                    <span>💎</span>
+                  </div>
+                  <div className="mt-0.5 text-[10px] font-bold text-fuchsia-100/90">
+                    بالجواهر
+                  </div>
+                </button>
+              </div>
             )
           )}
 

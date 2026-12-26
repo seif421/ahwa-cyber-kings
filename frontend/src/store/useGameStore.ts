@@ -87,7 +87,7 @@ interface GameStoreState {
   rushHourCooldownEndsAtMs: number | null;
 
   // UI & Interaction Modes
-  placementMode: { stationType: StationType } | null;
+  placementMode: { stationType: StationType; payWith?: 'coins' | 'gems' } | null;
   moveMode: { stationId: string } | null;
   selectedStationId: string | null;
   activeModal: ActiveModalType;
@@ -103,12 +103,12 @@ interface GameStoreState {
   tickLiveState: () => void;
 
   collectCoins: () => Promise<void>;
-  startPlacement: (stationType: StationType) => void;
+  startPlacement: (stationType: StationType, payWith?: 'coins' | 'gems') => void;
   startMove: (stationId: string) => void;
   cancelModes: () => void;
   confirmPlaceAt: (gridX: number, gridY: number) => Promise<void>;
   confirmMoveTo: (stationId: string, gridX: number, gridY: number) => Promise<void>;
-  upgradeStation: (stationId: string) => Promise<void>;
+  upgradeStation: (stationId: string, payWith?: 'coins' | 'gems') => Promise<void>;
   finishUpgrade: (
     stationId: string,
     opts?: { useGems?: boolean; useInstantToken?: boolean },
@@ -400,9 +400,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
   },
 
-  startPlacement(stationType) {
+  startPlacement(stationType, payWith = 'coins') {
     set({
-      placementMode: { stationType },
+      placementMode: { stationType, payWith },
       moveMode: null,
       selectedStationId: null,
       activeModal: null,
@@ -447,6 +447,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         type: placementMode.stationType,
         x: gridX,
         y: gridY,
+        payWith: placementMode.payWith ?? 'coins',
       });
       get().applyGameState(res.state);
       set({ placementMode: null, selectedStationId: res.station.id });
@@ -500,7 +501,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
   },
 
-  async upgradeStation(stationId) {
+  async upgradeStation(stationId, payWith = 'coins') {
     const { busyAction, stations } = get();
     if (busyAction) return;
     const station = stations.find((s) => s.id === stationId);
@@ -508,7 +509,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
     set({ busyAction: 'upgrade' });
     try {
-      const res = await apiClient.upgradeStation({ stationId });
+      const res = await apiClient.upgradeStation({ stationId, payWith });
       get().applyGameState(res.state);
       const nameAr = STATIONS_CONFIG[station.type].nameAr;
       get().pushToast(`بدأ تطوير "${nameAr}" إلى المستوى ${res.station.targetLevel} ⬆️`, 'success');

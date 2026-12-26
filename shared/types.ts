@@ -440,6 +440,7 @@ export interface BuildStationRequest {
   type: StationType;
   x: number;
   y: number;
+  payWith?: 'coins' | 'gems';
 }
 
 export interface BuildStationResponse {
@@ -450,6 +451,7 @@ export interface BuildStationResponse {
 
 export interface UpgradeStationRequest {
   stationId: string;
+  payWith?: 'coins' | 'gems';
 }
 
 export interface UpgradeStationResponse {

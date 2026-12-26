@@ -15,6 +15,7 @@ import {
 import {
   STATION_LIST,
   getEffectiveUpgradeDurationSec,
+  getGemCostForCoins,
 } from '@shared/gameConfig';
 import type { StationConfig } from '@shared/types';
 import { useGameStore } from '../store/useGameStore';
@@ -47,7 +48,10 @@ export const BuildDrawer: React.FC = () => {
     const isHqLocked = computed.hqLevel < cfg.unlockHqLevel;
     const isAtCap = !isHqLocked && placedCount >= maxAllowed;
     const hasEnoughCoins = player.coins >= lvl1.costCoins;
+    const gemCost = getGemCostForCoins(lvl1.costCoins);
+    const hasEnoughGems = player.gems >= gemCost;
     const canBuild = !isHqLocked && !isAtCap && hasEnoughCoins && hasFreeBuilder;
+    const canBuildWithGems = !isHqLocked && !isAtCap && hasEnoughGems && hasFreeBuilder;
     const durationSec = getEffectiveUpgradeDurationSec(cfg.id, 1, computed.isVipActive);
     const isTvStation = cfg.id === 'match_tv';
 
@@ -151,22 +155,33 @@ export const BuildDrawer: React.FC = () => {
               وصلت للحد الأقصى (طوّر الخزنة)
             </div>
           ) : (
-            <button
-              type="button"
-              disabled={!canBuild}
-              onClick={() => startPlacement(cfg.id)}
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-black text-slate-950 transition disabled:opacity-45 disabled:grayscale ${
-                tab === 'ahwa' ? 'clash-btn-gold' : 'clash-btn-cyan'
-              }`}
-            >
-              <Hammer className="h-3.5 w-3.5 shrink-0" />
-              <span>ابني الآن</span>
-              <span>•</span>
-              <span dir="ltr" className="tabular-nums">
-                {formatNumber(lvl1.costCoins)}
-              </span>
-              <span>ج</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                disabled={!canBuild}
+                onClick={() => startPlacement(cfg.id, 'coins')}
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-black text-slate-950 transition disabled:opacity-45 disabled:grayscale ${
+                  tab === 'ahwa' ? 'clash-btn-gold' : 'clash-btn-cyan'
+                }`}
+              >
+                <Hammer className="h-3.5 w-3.5 shrink-0" />
+                <span dir="ltr" className="tabular-nums">
+                  {formatNumber(lvl1.costCoins)}
+                </span>
+                <span>ج</span>
+              </button>
+              <button
+                type="button"
+                disabled={!canBuildWithGems}
+                onClick={() => startPlacement(cfg.id, 'gems')}
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-black text-white clash-btn-violet transition disabled:opacity-45 disabled:grayscale"
+              >
+                <span dir="ltr" className="tabular-nums">
+                  {formatNumber(gemCost)}
+                </span>
+                <span>💎</span>
+              </button>
+            </div>
           )}
         </div>
       </div>

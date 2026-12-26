@@ -10,6 +10,7 @@ import {
   computeGemSpeedupCost,
   getCoinVaultAmount,
   getEffectiveUpgradeDurationSec,
+  getGemCostForCoins,
   getStationLevelConfig,
   isGridPlacementValid,
 } from '@shared/gameConfig';
@@ -332,7 +333,22 @@ gameRoutes.post('/build', async (c) => {
 
   // 5. Coin cost validation
   const lvl1Cfg = getStationLevelConfig(type, 1);
-  if (playerRow.coins < lvl1Cfg.costCoins) {
+  const payWithGems = body.payWith === 'gems';
+  const gemCost = getGemCostForCoins(lvl1Cfg.costCoins);
+
+  if (payWithGems) {
+    if (playerRow.gems < gemCost) {
+      return c.json(
+        {
+          ok: false as const,
+          error: `Insufficient gems (need ${gemCost}, have ${playerRow.gems})`,
+          code: 'INSUFFICIENT_GEMS',
+          messageAr: `محتاج ${gemCost} جوهرة لبناء "${cfg.nameAr}" (معاك ${playerRow.gems} جوهرة).`,
+        },
+        400,
+      );
+    }
+  } else if (playerRow.coins < lvl1Cfg.costCoins) {
     return c.json(
       {
         ok: false as const,
@@ -355,22 +371,40 @@ gameRoutes.post('/build', async (c) => {
       ? 1
       : playerRow.builders_total;
 
+  const deductPlayerStmt = payWithGems
+    ? c.env.DB.prepare(
+        `UPDATE players
+         SET gems = gems - ?,
+             builders_total = ?,
+             state_version = state_version + 1,
+             updated_at = ?
+         WHERE id = ? AND state_version = ? AND gems >= ?`,
+      ).bind(
+        gemCost,
+        nextBuildersTotal,
+        nowMs,
+        playerId,
+        playerRow.state_version,
+        gemCost,
+      )
+    : c.env.DB.prepare(
+        `UPDATE players
+         SET coins = coins - ?,
+             builders_total = ?,
+             state_version = state_version + 1,
+             updated_at = ?
+         WHERE id = ? AND state_version = ? AND coins >= ?`,
+      ).bind(
+        lvl1Cfg.costCoins,
+        nextBuildersTotal,
+        nowMs,
+        playerId,
+        playerRow.state_version,
+        lvl1Cfg.costCoins,
+      );
+
   const batchRes = await c.env.DB.batch([
-    c.env.DB.prepare(
-      `UPDATE players
-       SET coins = coins - ?,
-           builders_total = ?,
-           state_version = state_version + 1,
-           updated_at = ?
-       WHERE id = ? AND state_version = ? AND coins >= ?`,
-    ).bind(
-      lvl1Cfg.costCoins,
-      nextBuildersTotal,
-      nowMs,
-      playerId,
-      playerRow.state_version,
-      lvl1Cfg.costCoins,
-    ),
+    deductPlayerStmt,
 
     c.env.DB.prepare(
       `INSERT INTO stations
@@ -515,7 +549,22 @@ gameRoutes.post('/upgrade', async (c) => {
   }
 
   const nextCfg = getStationLevelConfig(station.type, nextLevel);
-  if (playerRow.coins < nextCfg.costCoins) {
+  const payWithGems = body.payWith === 'gems';
+  const gemCost = getGemCostForCoins(nextCfg.costCoins);
+
+  if (payWithGems) {
+    if (playerRow.gems < gemCost) {
+      return c.json(
+        {
+          ok: false as const,
+          error: `Insufficient gems (need ${gemCost}, have ${playerRow.gems})`,
+          code: 'INSUFFICIENT_GEMS',
+          messageAr: `محتاج ${gemCost} جوهرة للتطوير (معاك ${playerRow.gems} جوهرة).`,
+        },
+        400,
+      );
+    }
+  } else if (playerRow.coins < nextCfg.costCoins) {
     return c.json(
       {
         ok: false as const,
@@ -535,22 +584,40 @@ gameRoutes.post('/upgrade', async (c) => {
       ? 1
       : playerRow.builders_total;
 
+  const deductPlayerStmt = payWithGems
+    ? c.env.DB.prepare(
+        `UPDATE players
+         SET gems = gems - ?,
+             builders_total = ?,
+             state_version = state_version + 1,
+             updated_at = ?
+         WHERE id = ? AND state_version = ? AND gems >= ?`,
+      ).bind(
+        gemCost,
+        nextBuildersTotal,
+        nowMs,
+        playerId,
+        playerRow.state_version,
+        gemCost,
+      )
+    : c.env.DB.prepare(
+        `UPDATE players
+         SET coins = coins - ?,
+             builders_total = ?,
+             state_version = state_version + 1,
+             updated_at = ?
+         WHERE id = ? AND state_version = ? AND coins >= ?`,
+      ).bind(
+        nextCfg.costCoins,
+        nextBuildersTotal,
+        nowMs,
+        playerId,
+        playerRow.state_version,
+        nextCfg.costCoins,
+      );
+
   const batchRes = await c.env.DB.batch([
-    c.env.DB.prepare(
-      `UPDATE players
-       SET coins = coins - ?,
-           builders_total = ?,
-           state_version = state_version + 1,
-           updated_at = ?
-       WHERE id = ? AND state_version = ? AND coins >= ?`,
-    ).bind(
-      nextCfg.costCoins,
-      nextBuildersTotal,
-      nowMs,
-      playerId,
-      playerRow.state_version,
-      nextCfg.costCoins,
-    ),
+    deductPlayerStmt,
 
     c.env.DB.prepare(
       `UPDATE stations
