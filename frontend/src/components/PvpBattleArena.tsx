@@ -1,11 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Coins,
   Flame,
   Shield,
   Sparkles,
   Trophy,
-  Users,
 } from 'lucide-react';
 import { GOVERNORATES_MAP } from '@shared/gameConfig';
 import type {
@@ -35,63 +34,65 @@ interface PvpBattleArenaProps {
   onReturnToCafe: () => void;
 }
 
-interface PromoOffer {
+interface PromoCampaign {
   id: string;
   labelAr: string;
+  tagAr: string;
   icon: string;
-  pullCount: number;
   cooldownMs: number;
-  stunsRivalMs?: number;
+  minPull: number;
+  maxPull: number;
+  counters?: string;
   accent: string;
 }
 
-interface StreetVip {
-  id: number;
-  icon: string;
-  xPct: number;
-  yPct: number;
-  bonus: number;
-}
+const MATCH_DURATION_SEC = 20;
 
-const MATCH_DURATION_SEC = 25;
-
-const PROMO_OFFERS: PromoOffer[] = [
+const PROMO_CAMPAIGNS: PromoCampaign[] = [
   {
-    id: 'free_tea',
-    labelAr: 'شاي ببلاش',
+    id: 'ahwa_night',
+    labelAr: 'ليلة القهوة',
+    tagAr: 'شاي ومزاج',
     icon: '☕',
-    pullCount: 2,
-    cooldownMs: 2000,
-    accent: 'from-amber-500/30 to-orange-900/50 border-amber-400/60 text-amber-100',
+    cooldownMs: 2500,
+    minPull: 2,
+    maxPull: 5,
+    counters: 'cyber_cup',
+    accent: 'from-amber-500/25 to-slate-900 border-amber-400/50',
   },
   {
-    id: 'ps5_half',
-    labelAr: 'PS5 بنص التمن',
+    id: 'cyber_cup',
+    labelAr: 'بطولة السايبر',
+    tagAr: 'تحدي PS5',
     icon: '🎮',
-    pullCount: 3,
-    cooldownMs: 3200,
-    accent: 'from-cyan-500/30 to-blue-950/60 border-cyan-400/60 text-cyan-100',
+    cooldownMs: 3000,
+    minPull: 2,
+    maxPull: 6,
+    counters: 'shisha_vip',
+    accent: 'from-cyan-500/25 to-slate-900 border-cyan-400/50',
   },
   {
-    id: 'vip_shisha',
-    labelAr: 'تفاحتين VIP',
+    id: 'shisha_vip',
+    labelAr: 'قعدة تفاحتين',
+    tagAr: 'جلسة VIP',
     icon: '💨',
-    pullCount: 4,
-    cooldownMs: 4200,
-    accent: 'from-rose-500/30 to-amber-950/60 border-rose-400/60 text-rose-100',
+    cooldownMs: 3200,
+    minPull: 3,
+    maxPull: 6,
+    counters: 'ahwa_night',
+    accent: 'from-rose-500/25 to-slate-900 border-rose-400/50',
   },
   {
-    id: 'muallem_deal',
-    labelAr: 'عرض المعلم 50%',
+    id: 'muallem_flash',
+    labelAr: 'عرض المعلم',
+    tagAr: 'خصم مفاجئ',
     icon: '🔥',
-    pullCount: 7,
-    cooldownMs: 7000,
-    stunsRivalMs: 2200,
-    accent: 'from-fuchsia-500/35 to-purple-950/65 border-fuchsia-400/70 text-fuchsia-100',
+    cooldownMs: 5500,
+    minPull: 4,
+    maxPull: 8,
+    accent: 'from-fuchsia-500/25 to-slate-900 border-fuchsia-400/50',
   },
 ];
-
-const VIP_ICONS = ['👑', '☕', '🎮', '⚽', '🎧'];
 
 export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
   playerName,
@@ -105,21 +106,27 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
 }) => {
   const [phase, setPhase] = useState<'playing' | 'resolving' | 'result' | 'error'>('playing');
   const [timeLeft, setTimeLeft] = useState<number>(MATCH_DURATION_SEC);
-  const [playerFans, setPlayerFans] = useState<number>(0);
-  const [rivalFans, setRivalFans] = useState<number>(0);
   const [cooldowns, setCooldowns] = useState<Record<string, number>>({});
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [streetVips, setStreetVips] = useState<StreetVip[]>([]);
-  const [rivalStunnedUntil, setRivalStunnedUntil] = useState<number>(0);
-  const [lastBurst, setLastBurst] = useState<{ id: number; text: string; side: 'player' | 'rival' } | null>(null);
+  const [activePlayerOffer, setActivePlayerOffer] = useState<PromoCampaign | null>(null);
+  const [activeRivalOffer, setActiveRivalOffer] = useState<PromoCampaign | null>(null);
+  const [finalScores, setFinalScores] = useState<{ player: number; rival: number }>({
+    player: 0,
+    rival: 0,
+  });
   const [raidResult, setRaidResult] = useState<PvpRaidResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const playerFansRef = useRef(0);
   const rivalFansRef = useRef(0);
+  const activeRivalIdRef = useRef<string | null>(null);
   const usedTacticsRef = useRef<string[]>([]);
   const resolvedOnceRef = useRef(false);
-  const vipIdRef = useRef(1);
+
+  const onResolveRef = useRef(onResolveBattle);
+  const onFinishedRef = useRef(onBattleFinished);
+  onResolveRef.current = onResolveBattle;
+  onFinishedRef.current = onBattleFinished;
 
   const playerGovName = playerGovernorate
     ? GOVERNORATES_MAP[playerGovernorate]?.nameAr ?? ''
@@ -133,121 +140,92 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
 
     const pFans = playerFansRef.current;
     const rFans = rivalFansRef.current;
+    setFinalScores({ player: pFans, rival: rFans });
+
     const diff = pFans - rFans;
-    // Map Promo War performance into server tacticalBonus (-12 to +25)
-    const tacticalBonus = Math.max(-12, Math.min(25, Math.round(diff * 1.6)));
+    const tacticalBonus = Math.max(-12, Math.min(25, Math.round(diff * 1.5)));
 
     try {
-      const res = await onResolveBattle({
+      const res = await onResolveRef.current({
         strategy: 'balanced',
         tacticalBonus,
         tactics: usedTacticsRef.current.slice(-6),
       });
       setRaidResult(res);
       setPhase('result');
-      onBattleFinished?.();
+      onFinishedRef.current?.();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'تعذر إتمام التحدي');
       setPhase('error');
     }
-  }, [onResolveBattle, onBattleFinished]);
+  }, []);
 
-  // Smooth 100ms UI clock for cooldown bars
+  // Stable 100ms clock for cooldown progress bars
   useEffect(() => {
     if (phase !== 'playing') return;
     const t = window.setInterval(() => setNowMs(Date.now()), 100);
     return () => window.clearInterval(t);
   }, [phase]);
 
-  // 1-second match countdown
+  // Stable 1-second match countdown (never resets on parent re-renders)
   useEffect(() => {
     if (phase !== 'playing') return;
+    const endAt = Date.now() + MATCH_DURATION_SEC * 1000;
     const t = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(t);
-          void finishMatch();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+      const rem = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
+      setTimeLeft(rem);
+      if (rem <= 0) {
+        window.clearInterval(t);
+        void finishMatch();
+      }
+    }, 250);
     return () => window.clearInterval(t);
   }, [phase, finishMatch]);
 
-  // Rival AI promo ticks (scales slightly with rival power)
+  // Rival AI promo launches (hidden score, visible rival active offer)
   useEffect(() => {
     if (phase !== 'playing') return;
     const powerRatio = target.totalPower / Math.max(1, playerPower);
-    const intervalMs = Math.max(1600, Math.min(3200, Math.round(2500 / Math.max(0.7, Math.min(1.4, powerRatio)))));
+    const intervalMs = Math.max(
+      2000,
+      Math.min(3400, Math.round(2700 / Math.max(0.75, Math.min(1.35, powerRatio)))),
+    );
     const t = window.setInterval(() => {
-      if (Date.now() < rivalStunnedUntil) return;
-      const pull = Math.random() < 0.25 ? 4 : Math.random() < 0.6 ? 3 : 2;
-      rivalFansRef.current += pull;
-      setRivalFans(rivalFansRef.current);
-      setLastBurst({ id: Date.now(), text: `+${pull}`, side: 'rival' });
+      const pick = PROMO_CAMPAIGNS[Math.floor(Math.random() * PROMO_CAMPAIGNS.length)];
+      activeRivalIdRef.current = pick.id;
+      setActiveRivalOffer(pick);
+      const gain =
+        pick.minPull + Math.floor(Math.random() * (pick.maxPull - pick.minPull + 1));
+      rivalFansRef.current += gain;
     }, intervalMs);
     return () => window.clearInterval(t);
-  }, [phase, target.totalPower, playerPower, rivalStunnedUntil]);
+  }, [phase, target.totalPower, playerPower]);
 
-  // Spawn clickable golden VIP customers on the street every 3.2s
-  useEffect(() => {
-    if (phase !== 'playing') return;
-    const t = window.setInterval(() => {
-      const id = vipIdRef.current++;
-      const vip: StreetVip = {
-        id,
-        icon: VIP_ICONS[id % VIP_ICONS.length],
-        xPct: 14 + Math.floor(Math.random() * 72),
-        yPct: 18 + Math.floor(Math.random() * 60),
-        bonus: 3,
-      };
-      setStreetVips((prev) => [...prev.slice(-2), vip]);
-      window.setTimeout(() => {
-        setStreetVips((prev) => prev.filter((v) => v.id !== id));
-      }, 2800);
-    }, 3200);
-    return () => window.clearInterval(t);
-  }, [phase]);
-
-  const handleFireOffer = (offer: PromoOffer) => {
+  const handleLaunchCampaign = (campaign: PromoCampaign) => {
     if (phase !== 'playing') return;
     const now = Date.now();
-    if ((cooldowns[offer.id] ?? 0) > now) return;
+    if ((cooldowns[campaign.id] ?? 0) > now) return;
 
-    setCooldowns((prev) => ({ ...prev, [offer.id]: now + offer.cooldownMs }));
-    playerFansRef.current += offer.pullCount;
-    setPlayerFans(playerFansRef.current);
-    usedTacticsRef.current.push(offer.id);
-    setLastBurst({ id: now, text: `+${offer.pullCount}`, side: 'player' });
+    setCooldowns((prev) => ({ ...prev, [campaign.id]: now + campaign.cooldownMs }));
+    setActivePlayerOffer(campaign);
+    usedTacticsRef.current.push(campaign.id);
 
-    if (offer.stunsRivalMs) {
-      setRivalStunnedUntil(now + offer.stunsRivalMs);
+    let gain =
+      campaign.minPull + Math.floor(Math.random() * (campaign.maxPull - campaign.minPull + 1));
+    // Hidden counter bonus when countering rival's active campaign
+    if (campaign.counters && activeRivalIdRef.current === campaign.counters) {
+      gain += 3;
     }
+    playerFansRef.current += gain;
   };
 
-  const handleCatchVip = (vip: StreetVip) => {
-    if (phase !== 'playing') return;
-    setStreetVips((prev) => prev.filter((v) => v.id !== vip.id));
-    playerFansRef.current += vip.bonus;
-    setPlayerFans(playerFansRef.current);
-    setLastBurst({ id: Date.now(), text: `+${vip.bonus} VIP`, side: 'player' });
-  };
-
-  const totalFans = Math.max(1, playerFans + rivalFans);
-  const playerSharePct =
-    playerFans === 0 && rivalFans === 0
-      ? 50
-      : Math.max(12, Math.min(88, Math.round((playerFans / totalFans) * 100)));
-
-  const isRivalStunned = useMemo(() => nowMs < rivalStunnedUntil, [nowMs, rivalStunnedUntil]);
+  const timerPct = Math.max(0, Math.min(100, (timeLeft / MATCH_DURATION_SEC) * 100));
 
   return (
     <div className="space-y-3">
-      {/* Top Scoreboard & Crowd Tug-of-War */}
+      {/* Clean Header: Matchup + Countdown Bar (Score hidden until end!) */}
       <div className="rounded-2xl border border-white/10 bg-slate-950/90 p-3.5 shadow-xl">
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-          {/* Player */}
           <div className="min-w-0 text-right">
             <div className="truncate text-xs sm:text-sm font-black text-cyan-300">
               {playerName}
@@ -257,10 +235,9 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
             </div>
           </div>
 
-          {/* Center Score & Timer */}
           <div className="flex flex-col items-center">
             <span
-              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-black tabular-nums ${
+              className={`rounded-full border px-3 py-1 text-xs font-black tabular-nums ${
                 timeLeft <= 5 && phase === 'playing'
                   ? 'border-rose-400 bg-rose-500/30 text-rose-100 animate-pulse'
                   : 'border-amber-400/50 bg-amber-500/20 text-amber-200'
@@ -268,14 +245,8 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
             >
               {phase === 'playing' ? `⏱ ${timeLeft}ث` : phase === 'resolving' ? '...' : 'انتهت'}
             </span>
-            <div className="mt-1 flex items-center gap-2 text-lg font-black tabular-nums">
-              <span className="text-cyan-300">{playerFans}</span>
-              <Users className="h-4 w-4 text-amber-400" />
-              <span className="text-rose-400">{rivalFans}</span>
-            </div>
           </div>
 
-          {/* Rival */}
           <div className="min-w-0 text-left">
             <div className="truncate text-xs sm:text-sm font-black text-amber-300">
               {target.username}
@@ -286,96 +257,81 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
           </div>
         </div>
 
-        {/* Tug-of-War Crowd Bar */}
-        <div className="mt-3">
-          <div
-            dir="ltr"
-            className="relative h-3 w-full overflow-hidden rounded-full border border-white/15 bg-rose-600/80"
-          >
+        {phase === 'playing' && (
+          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-800">
             <div
-              className="h-full bg-gradient-to-r from-cyan-500 to-emerald-400 transition-all duration-300"
-              style={{ width: `${playerSharePct}%` }}
+              className={`h-full transition-all duration-300 ${
+                timeLeft <= 5
+                  ? 'bg-gradient-to-l from-rose-500 to-amber-400'
+                  : 'bg-gradient-to-l from-amber-400 to-cyan-400'
+              }`}
+              style={{ width: `${timerPct}%` }}
             />
           </div>
-        </div>
+        )}
       </div>
 
-      {/* LIVE STREET ARENA */}
+      {/* LIVE CAMPAIGN STAGE (No scores, no +3 popups!) */}
       {phase === 'playing' && (
         <div className="space-y-3">
-          {/* Interactive Street Zone (Catch VIPs!) */}
-          <div className="relative h-36 sm:h-40 w-full overflow-hidden rounded-2xl border border-amber-400/25 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900">
-            <div className="pointer-events-none absolute inset-x-0 top-2 flex items-center justify-between px-3 text-[10px] font-black">
-              <span className="text-cyan-300">← محلك</span>
-              <span className="text-amber-300/80">اضغط على الزباين الـ VIP!</span>
-              <span className="text-rose-300">المنافس →</span>
+          {/* Active Promos Comparison */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="rounded-2xl border border-cyan-400/30 bg-slate-950/80 p-3 text-center">
+              <div className="text-[10px] font-bold text-cyan-300">عرضك الحالي</div>
+              {activePlayerOffer ? (
+                <div className="mt-1.5 flex items-center justify-center gap-2">
+                  <span className="text-2xl">{activePlayerOffer.icon}</span>
+                  <span className="text-xs font-black text-white">{activePlayerOffer.labelAr}</span>
+                </div>
+              ) : (
+                <div className="mt-2 text-xs font-bold text-slate-500">اختر عرضاً للبدء</div>
+              )}
             </div>
 
-            {isRivalStunned && (
-              <div className="pointer-events-none absolute left-3 bottom-2 rounded-full bg-fuchsia-500/30 border border-fuchsia-400/60 px-2.5 py-0.5 text-[10px] font-black text-fuchsia-200 animate-pulse">
-                ⚡ المنافس متوقف!
-              </div>
-            )}
-
-            {lastBurst && (
-              <div
-                key={lastBurst.id}
-                className={`pointer-events-none absolute bottom-2 right-3 rounded-full px-2.5 py-0.5 text-xs font-black animate-bounce ${
-                  lastBurst.side === 'player'
-                    ? 'bg-emerald-500/25 text-emerald-300'
-                    : 'bg-rose-500/25 text-rose-300'
-                }`}
-              >
-                {lastBurst.side === 'player' ? `سحبت ${lastBurst.text} زباين!` : `المنافس سحب ${lastBurst.text}`}
-              </div>
-            )}
-
-            {/* Clickable Street VIPs */}
-            {streetVips.map((vip) => (
-              <button
-                key={vip.id}
-                type="button"
-                onClick={() => handleCatchVip(vip)}
-                style={{ left: `${vip.xPct}%`, top: `${vip.yPct}%` }}
-                className="absolute -translate-x-1/2 -translate-y-1/2 flex items-center gap-1 rounded-full border-2 border-amber-300 bg-amber-500/30 px-2.5 py-1.5 text-xs font-black text-white shadow-lg shadow-amber-500/30 animate-bounce active:scale-90 transition"
-              >
-                <span className="text-base">{vip.icon}</span>
-                <span>+{vip.bonus}</span>
-              </button>
-            ))}
+            <div className="rounded-2xl border border-rose-400/30 bg-slate-950/80 p-3 text-center">
+              <div className="text-[10px] font-bold text-rose-300">عرض المنافس</div>
+              {activeRivalOffer ? (
+                <div className="mt-1.5 flex items-center justify-center gap-2">
+                  <span className="text-2xl">{activeRivalOffer.icon}</span>
+                  <span className="text-xs font-black text-white">{activeRivalOffer.labelAr}</span>
+                </div>
+              ) : (
+                <div className="mt-2 text-xs font-bold text-slate-500">بيجهّز عرضه...</div>
+              )}
+            </div>
           </div>
 
-          {/* 4 Fast Promo Buttons */}
+          {/* 4 Clean Promo Buttons (No numbers revealed!) */}
           <div className="grid grid-cols-2 gap-2.5">
-            {PROMO_OFFERS.map((offer) => {
-              const readyAt = cooldowns[offer.id] ?? 0;
+            {PROMO_CAMPAIGNS.map((camp) => {
+              const readyAt = cooldowns[camp.id] ?? 0;
               const remMs = Math.max(0, readyAt - nowMs);
               const onCd = remMs > 0;
-              const cdPct = onCd ? Math.min(100, (remMs / offer.cooldownMs) * 100) : 0;
+              const cdPct = onCd ? Math.min(100, (remMs / camp.cooldownMs) * 100) : 0;
 
               return (
                 <button
-                  key={offer.id}
+                  key={camp.id}
                   type="button"
                   disabled={onCd}
-                  onClick={() => handleFireOffer(offer)}
-                  className={`relative overflow-hidden rounded-2xl border bg-gradient-to-br p-3 text-right transition active:scale-95 disabled:opacity-65 ${offer.accent}`}
+                  onClick={() => handleLaunchCampaign(camp)}
+                  className={`relative overflow-hidden rounded-2xl border bg-gradient-to-br p-3.5 text-right transition active:scale-95 disabled:opacity-65 ${camp.accent}`}
                 >
                   {onCd && (
                     <div
-                      className="pointer-events-none absolute inset-y-0 left-0 bg-slate-950/65"
+                      className="pointer-events-none absolute inset-y-0 left-0 bg-slate-950/70"
                       style={{ width: `${cdPct}%` }}
                     />
                   )}
                   <div className="relative flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-2xl">{offer.icon}</span>
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-2xl">{camp.icon}</span>
                       <div>
                         <div className="text-xs sm:text-sm font-black text-white">
-                          {offer.labelAr}
+                          {camp.labelAr}
                         </div>
-                        <div className="text-[10px] font-bold text-emerald-300">
-                          +{offer.pullCount} زباين
+                        <div className="text-[10px] font-bold text-slate-300">
+                          {camp.tagAr}
                         </div>
                       </div>
                     </div>
@@ -396,11 +352,11 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
       {phase === 'resolving' && (
         <div className="rounded-2xl border border-amber-400/30 bg-slate-950/80 p-8 text-center space-y-2">
           <Sparkles className="h-7 w-7 text-amber-400 mx-auto animate-spin" />
-          <div className="text-sm font-black text-white">جاري حساب النتيجة...</div>
+          <div className="text-sm font-black text-white">جاري فرز النتيجة...</div>
         </div>
       )}
 
-      {/* RESULT SCREEN (Short & Clean) */}
+      {/* FINAL RESULT REVEAL */}
       {phase === 'result' && raidResult && (
         <div
           className={`rounded-3xl border-2 p-5 text-center space-y-4 animate-pop-in shadow-2xl ${
@@ -409,16 +365,16 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
               : 'border-rose-500/70 bg-gradient-to-b from-rose-950/75 via-slate-950 to-slate-950'
           }`}
         >
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-white/20 bg-slate-950/70 text-3xl shadow-lg">
               {raidResult.won ? '🏆' : '😤'}
             </div>
             <h3 className="text-xl sm:text-2xl font-black text-white">
               {raidResult.won ? 'فوز! 🏆' : 'خسارة 😤'}
             </h3>
-            <div className="inline-flex items-center gap-2 rounded-full bg-slate-900/80 border border-white/10 px-3 py-1 text-xs font-black text-slate-200">
+            <div className="inline-flex items-center gap-2 rounded-full bg-slate-900/80 border border-white/10 px-3.5 py-1 text-xs font-black text-slate-200">
               <Flame className="h-3.5 w-3.5 text-amber-400" />
-              زباينك {playerFans} — {rivalFans} المنافس
+              النتيجة: {finalScores.player} — {finalScores.rival}
             </div>
           </div>
 
