@@ -162,6 +162,30 @@ pvpRoutes.get('/targets', async (c) => {
 });
 
 // -----------------------------------------------------------------------------
+// GET /api/pvp/target/:id/layout — Rival's real built café stations for Clash-style raid
+// -----------------------------------------------------------------------------
+pvpRoutes.get('/target/:id/layout', async (c) => {
+  const targetId = c.req.param('id').trim();
+  const targetCtx = await loadAndAutoCompletePlayer(c.env, targetId);
+  if (!targetCtx) {
+    return c.json(
+      { ok: false as const, error: 'Target not found', code: 'TARGET_NOT_FOUND', messageAr: 'المنافس غير موجود.' },
+      404,
+    );
+  }
+  const state = await buildGameStatePayload(c.env, targetCtx, { allowSpawnEvent: false });
+  return c.json(
+    {
+      ok: true as const,
+      player: state.player,
+      stations: state.stations,
+      computed: state.computed,
+    },
+    200,
+  );
+});
+
+// -----------------------------------------------------------------------------
 // POST /api/pvp/raid
 // -----------------------------------------------------------------------------
 pvpRoutes.post('/raid', async (c) => {

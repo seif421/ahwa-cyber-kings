@@ -373,6 +373,16 @@ export const apiClient = {
     });
   },
 
+  getPvpTargetLayout(targetId: string): Promise<{
+    ok: true;
+    player: import('@shared/types').PlayerProfile;
+    stations: import('@shared/types').PlacedStation[];
+  }> {
+    return apiRequest(`/api/pvp/target/${encodeURIComponent(targetId)}/layout`, {
+      method: 'GET',
+    });
+  },
+
   launchPvpRaid(body: PvpRaidRequest): Promise<PvpRaidResponse> {
     return apiRequest<PvpRaidResponse>('/api/pvp/raid', {
       method: 'POST',

@@ -7,6 +7,7 @@ import {
   Shield,
   Swords,
   Trophy,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -21,10 +22,14 @@ import type {
   CharacterId,
   DuelStyle,
   GovernorateId,
+  PlacedStation,
+  PlayerProfile,
   PvpRaidResponse,
   PvpRaidStrategy,
   PvpTarget,
 } from '@shared/types';
+import { apiClient } from '../api/client';
+import { AhwaCyberCanvas } from '../game/AhwaCyberCanvas';
 import { formatNumber } from '../utils/format';
 import { SpriteImage } from './SpriteImage';
 
@@ -56,6 +61,11 @@ const AD_SLOGANS: Record<DuelStyle, string> = {
   shisha: '💨 أحلى تفاحتين وقعدة VIP مستنياكم!',
 };
 
+interface RivalLayoutData {
+  player: PlayerProfile;
+  stations: PlacedStation[];
+}
+
 export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
   playerName,
   playerVibe,
@@ -68,7 +78,7 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
   onReturnToLobby,
   onReturnToCafe,
 }) => {
-  const [phase, setPhase] = useState<'lineup' | 'resolving' | 'animating' | 'result' | 'error'>(
+  const [phase, setPhase] = useState<'lineup' | 'loading_raid' | 'raid' | 'result' | 'error'>(
     'lineup',
   );
   const [selectedLineup, setSelectedLineup] = useState<[CharacterId, CharacterId, CharacterId]>([
@@ -77,8 +87,9 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
     'abdo_walaa',
   ]);
   const [activeSlotIdx, setActiveSlotIdx] = useState<0 | 1 | 2>(0);
-  const [animRoundIdx, setAnimRoundIdx] = useState<0 | 1 | 2>(0);
-  const [animStep, setAnimStep] = useState<'enter' | 'invite' | 'migrate'>('enter');
+  const [rivalLayout, setRivalLayout] = useState<RivalLayoutData | null>(null);
+  const [deployedSlots, setDeployedSlots] = useState<boolean[]>([false, false, false]);
+  const [leavingWave, setLeavingWave] = useState<number>(0);
   const [raidResult, setRaidResult] = useState<PvpRaidResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -118,45 +129,16 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
     [playerSlots, rivalLineup],
   );
 
-  // Play the 3-round animated Rival Café invitation showdown before showing results
+  // When all 3 characters have been deployed into the rival's shop, finish the raid after 2.6s
   useEffect(() => {
-    if (phase !== 'animating' || !raidResult) return;
-
-    setAnimRoundIdx(0);
-    setAnimStep('enter');
-
-    const timers: number[] = [];
-    const roundMs = 2100;
-
-    [0, 1, 2].forEach((rIdx) => {
-      const base = rIdx * roundMs;
-      timers.push(
-        window.setTimeout(() => {
-          setAnimRoundIdx(rIdx as 0 | 1 | 2);
-          setAnimStep('enter');
-        }, base),
-      );
-      timers.push(
-        window.setTimeout(() => {
-          setAnimStep('invite');
-        }, base + 550),
-      );
-      timers.push(
-        window.setTimeout(() => {
-          setAnimStep('migrate');
-        }, base + 1250),
-      );
-    });
-
-    timers.push(
-      window.setTimeout(() => {
-        setPhase('result');
-        onBattleFinished?.();
-      }, 3 * roundMs + 350),
-    );
-
-    return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [phase, raidResult, onBattleFinished]);
+    if (phase !== 'raid') return;
+    if (!deployedSlots.every(Boolean)) return;
+    const t = window.setTimeout(() => {
+      setPhase('result');
+      onBattleFinished?.();
+    }, 2600);
+    return () => window.clearTimeout(t);
+  }, [phase, deployedSlots, onBattleFinished]);
 
   const handlePickCharacter = (charId: CharacterId) => {
     setSelectedLineup((prev) => {
@@ -180,27 +162,196 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
     });
   };
 
-  const handleCommitDuel = async () => {
+  const handleStartClashRaid = async () => {
     if (phase !== 'lineup') return;
-    setPhase('resolving');
+    setPhase('loading_raid');
     setErrorMsg(null);
+    setDeployedSlots([false, false, false]);
+    setLeavingWave(0);
     try {
-      const res = await onResolveBattle({
-        strategy: 'balanced',
-        tacticalBonus: 0,
-        tactics: selectedLineup,
-        playerLineup: [...selectedLineup],
-        stakeCoins,
+      const [layoutRes, battleRes] = await Promise.all([
+        apiClient.getPvpTargetLayout(target.playerId),
+        onResolveBattle({
+          strategy: 'balanced',
+          tacticalBonus: 0,
+          tactics: selectedLineup,
+          playerLineup: [...selectedLineup],
+          stakeCoins,
+        }),
+      ]);
+      setRivalLayout({
+        player: layoutRes.player,
+        stations: layoutRes.stations,
       });
-      setRaidResult(res);
-      setPhase('animating');
+      setRaidResult(battleRes);
+      setPhase('raid');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'تعذر إتمام التحدي');
+      setErrorMsg(err instanceof Error ? err.message : 'تعذر بدء الغارة');
       setPhase('error');
     }
   };
 
-  const currentAnimRound = raidResult?.rounds?.[animRoundIdx] ?? previewRounds[animRoundIdx];
+  const handleDeployCharacter = (slotIdx: 0 | 1 | 2) => {
+    if (phase !== 'raid' || deployedSlots[slotIdx]) return;
+    setDeployedSlots((prev) => {
+      const next = [...prev];
+      next[slotIdx] = true;
+      return next;
+    });
+    setLeavingWave((w) => w + 1);
+  };
+
+  const deployedCount = deployedSlots.filter(Boolean).length;
+  const conversionPct = Math.round((deployedCount / 3) * (raidResult?.won ? 100 : 55));
+
+  // FULL-SCREEN CLASH-OF-CLANS STYLE RAID VIEW OVER RIVAL'S REAL COFFEE SHOP
+  if (phase === 'raid' && rivalLayout) {
+    const deployPositions = [
+      { left: '28%', top: '48%' },
+      { left: '52%', top: '42%' },
+      { left: '72%', top: '52%' },
+    ];
+
+    return (
+      <div className="fixed inset-0 z-[70] bg-slate-950 flex flex-col overflow-hidden">
+        {/* Real Rival Isometric Coffee Shop & Cyber Map */}
+        <div className="absolute inset-0">
+          <AhwaCyberCanvas
+            player={rivalLayout.player}
+            stations={rivalLayout.stations}
+            pendingCoins={0}
+            activeEvent={null}
+            rushModeActive={deployedCount > 0}
+            placementMode={null}
+            moveMode={null}
+            selectedStationId={null}
+            onSelectStation={() => {}}
+            onPlaceAt={() => {}}
+            onMoveTo={() => {}}
+            onCollectCoins={() => {}}
+            onResolveEvent={() => {}}
+            onBreakFight={() => {}}
+          />
+        </div>
+
+        {/* Top Raid HUD */}
+        <div className="relative z-20 p-3 sm:p-4 flex items-center justify-between gap-2 pointer-events-none">
+          <div className="pointer-events-auto glass-panel rounded-2xl border border-amber-400/40 px-3.5 py-2 shadow-xl">
+            <div className="text-xs sm:text-sm font-black text-amber-300">
+              ⚔️ داخل قهوة {target.username}
+            </div>
+            <div className="mt-1 flex items-center gap-2">
+              <div className="h-2 w-28 sm:w-40 overflow-hidden rounded-full bg-slate-800 border border-white/10">
+                <div
+                  className="h-full bg-gradient-to-l from-emerald-400 to-cyan-400 transition-all duration-500"
+                  style={{ width: `${conversionPct}%` }}
+                />
+              </div>
+              <span className="text-[11px] font-black text-emerald-300 tabular-nums">
+                {conversionPct}%
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setPhase('result');
+              onBattleFinished?.();
+            }}
+            className="pointer-events-auto glass-panel flex items-center gap-1.5 rounded-xl border border-rose-400/50 bg-rose-950/75 px-3 py-2 text-xs font-black text-rose-200 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+            تخطي للنتيجة
+          </button>
+        </div>
+
+        {/* Deployed Characters Making Ads Inside the Rival's Coffee Shop + Customers Leaving */}
+        <div className="pointer-events-none relative flex-1 z-10 overflow-hidden">
+          {playerSlots.map((slot, idx) => {
+            if (!deployedSlots[idx]) return null;
+            const pos = deployPositions[idx];
+            return (
+              <div
+                key={slot.characterId}
+                style={{ left: pos.left, top: pos.top }}
+                className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center animate-pop-in"
+              >
+                <div className="mb-1 flex items-center gap-1 whitespace-nowrap rounded-2xl border border-cyan-400/70 bg-slate-950/95 px-2.5 py-1 text-[11px] font-black text-cyan-200 shadow-lg">
+                  <Megaphone className="h-3.5 w-3.5 text-amber-300 animate-bounce" />
+                  <span>{AD_SLOGANS[slot.duelStyle]}</span>
+                </div>
+                <SpriteImage
+                  spriteKey={slot.spriteKey}
+                  alt={slot.nameAr}
+                  className="h-16 w-16 sm:h-20 sm:w-20 drop-shadow-[0_8px_16px_rgba(34,211,238,0.55)] animate-bounce"
+                />
+                <span className="rounded-full bg-cyan-600/90 border border-cyan-300 px-2.5 py-0.5 text-[11px] font-black text-white shadow">
+                  {slot.nameAr}
+                </span>
+              </div>
+            );
+          })}
+
+          {/* Leaving Rival Customers Streaming Out Toward the Exit */}
+          {leavingWave > 0 && (
+            <div
+              key={leavingWave}
+              className="absolute bottom-6 inset-x-0 flex justify-center gap-4 animate-bounce"
+            >
+              <div className="flex items-center gap-2 rounded-full border border-emerald-400/60 bg-slate-950/90 px-4 py-1.5 text-xs font-black text-emerald-200 shadow-xl">
+                <SpriteImage spriteKey="char_customer_ahwa" alt="زبون" className="h-8 w-8" />
+                <SpriteImage spriteKey="char_customer_gamer" alt="زبون" className="h-8 w-8" />
+                <span>الزباين سابوا قهوة {target.username} وجايين عندك! 🏃‍♂️💨</span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom Clash-of-Clans Troop Deployment Dock (Tap your 3 characters to deploy!) */}
+        <div className="relative z-20 p-3 sm:p-4 bg-gradient-to-t from-slate-950 via-slate-950/90 to-transparent">
+          <div className="mx-auto max-w-lg space-y-2">
+            <div className="text-center text-xs font-black text-amber-200">
+              {deployedCount < 3
+                ? 'اضغط على شخصياتك لتنزيلهم جوه قهوة المنافس وعمل الإعلانات!'
+                : '🔥 الـ 3 شخصيات نزلوا القهوة — جاري حسم النتيجة...'}
+            </div>
+            <div className="grid grid-cols-3 gap-2.5">
+              {playerSlots.map((slot, idx) => {
+                const slotIdx = idx as 0 | 1 | 2;
+                const isDeployed = deployedSlots[slotIdx];
+                return (
+                  <button
+                    key={slot.characterId}
+                    type="button"
+                    disabled={isDeployed}
+                    onClick={() => handleDeployCharacter(slotIdx)}
+                    className={`flex flex-col items-center gap-1 rounded-2xl border-2 p-2.5 transition active:scale-95 ${
+                      isDeployed
+                        ? 'border-emerald-500/40 bg-emerald-950/40 opacity-50 cursor-not-allowed'
+                        : 'border-amber-400 bg-slate-900/95 hover:bg-amber-500/20 shadow-lg shadow-amber-500/20'
+                    }`}
+                  >
+                    <SpriteImage
+                      spriteKey={slot.spriteKey}
+                      alt={slot.nameAr}
+                      className="h-12 w-12 sm:h-14 sm:w-14"
+                    />
+                    <span className="truncate max-w-full text-[11px] font-black text-white">
+                      {slot.nameAr}
+                    </span>
+                    <span className="text-[10px] font-bold text-amber-300">
+                      {isDeployed ? 'نزل القهوة ✓' : 'اضغط للإنزال'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3">
@@ -219,10 +370,9 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
         </div>
       </div>
 
-      {/* PHASE 1: LINEUP PICKER (No expected win/lose badges, full character visibility!) */}
+      {/* PHASE 1: LINEUP PICKER */}
       {phase === 'lineup' && (
         <div className="space-y-3">
-          {/* 3-Round Matchup Slots */}
           <div className="space-y-2">
             {previewRounds.map((rd, idx) => {
               const slotIdx = idx as 0 | 1 | 2;
@@ -315,7 +465,6 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
             })}
           </div>
 
-          {/* Full Character Roster Picker */}
           <div className="rounded-2xl border border-slate-800 bg-slate-950/80 p-3">
             <div className="mb-2 text-[11px] font-black text-cyan-300">
               اختر شخصية للجولة {activeSlotIdx + 1}:
@@ -360,15 +509,14 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
             </div>
           </div>
 
-          {/* Sticky Start Battle Button (always visible!) */}
           <div className="sticky bottom-0 z-20 -mx-1 px-1 pt-2 pb-1 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 grid grid-cols-[1fr_auto] gap-2">
             <button
               type="button"
-              onClick={() => void handleCommitDuel()}
+              onClick={() => void handleStartClashRaid()}
               className="w-full clash-btn-gold rounded-2xl py-3 text-sm font-black text-slate-950 flex items-center justify-center gap-2 shadow-lg"
             >
               <Swords className="h-4 w-4" />
-              <span>ابدأ التحدي (رهان {formatNumber(stakeCoins)} ج)</span>
+              <span>ابدأ الغارة (رهان {formatNumber(stakeCoins)} ج)</span>
             </button>
             <button
               type="button"
@@ -381,115 +529,14 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
         </div>
       )}
 
-      {/* RESOLVING */}
-      {phase === 'resolving' && (
+      {/* LOADING RIVAL SHOP */}
+      {phase === 'loading_raid' && (
         <div className="rounded-2xl border border-amber-400/30 bg-slate-950/80 p-8 text-center text-sm font-black text-white">
-          جاري دخول قهوة {target.username}...
+          جاري فتح قهوة {target.username}...
         </div>
       )}
 
-      {/* ANIMATED RIVAL CAFÉ INVITATION SHOWDOWN (3 Rounds!) */}
-      {phase === 'animating' && currentAnimRound && (
-        <div className="rounded-3xl border border-amber-400/40 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 p-4 space-y-3 overflow-hidden shadow-2xl">
-          <div className="flex items-center justify-between text-xs font-black">
-            <span className="rounded-full bg-amber-500/20 border border-amber-400/40 px-3 py-1 text-amber-200">
-              داخل قهوة {target.username} — جولة {currentAnimRound.round}/3
-            </span>
-            <span className="text-cyan-300 animate-pulse flex items-center gap-1">
-              <Megaphone className="h-3.5 w-3.5" />
-              دعوة الزباين!
-            </span>
-          </div>
-
-          {/* Animated Rival Café Floor Stage */}
-          <div className="relative h-52 w-full rounded-2xl border border-amber-500/30 bg-[radial-gradient(circle_at_center,_rgba(217,119,6,0.22),_rgba(15,23,42,0.96))] overflow-hidden p-3">
-            {/* Rival Café Interior Decor */}
-            <div className="pointer-events-none absolute inset-x-3 top-2 flex items-center justify-between text-[10px] font-black">
-              <span className="rounded-lg bg-cyan-500/20 border border-cyan-400/40 px-2 py-0.5 text-cyan-200">
-                ← إلى {playerName}
-              </span>
-              <span className="rounded-lg bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 text-amber-200">
-                ☕ {target.username}
-              </span>
-            </div>
-
-            {/* Rival's Seated Customers (they visually walk toward your café when you win the round!) */}
-            <div
-              className={`absolute top-12 left-1/2 -translate-x-1/2 flex items-center gap-3 transition-all duration-700 ${
-                animStep === 'migrate' && currentAnimRound.winner === 'player'
-                  ? 'translate-x-28 opacity-20 scale-90'
-                  : 'translate-x-0 opacity-100'
-              }`}
-            >
-              <SpriteImage spriteKey="char_customer_ahwa" alt="زبون" className="h-11 w-11 animate-bounce" />
-              <SpriteImage spriteKey="char_customer_gamer" alt="زبون" className="h-11 w-11 animate-bounce" />
-              <SpriteImage spriteKey="char_customer_ahwa" alt="زبون" className="h-11 w-11 animate-bounce" />
-            </div>
-
-            {/* Your Selected Character Walking In & Advertising */}
-            <div
-              className={`absolute bottom-4 right-4 flex flex-col items-center transition-all duration-500 ${
-                animStep === 'enter'
-                  ? 'translate-x-16 opacity-0'
-                  : animStep === 'invite'
-                    ? '-translate-x-6 opacity-100 scale-110'
-                    : '-translate-x-2 opacity-100'
-              }`}
-            >
-              {animStep !== 'enter' && (
-                <div className="mb-1 whitespace-nowrap rounded-2xl border border-cyan-400/60 bg-slate-950/95 px-2.5 py-1 text-[10px] font-black text-cyan-200 shadow-lg animate-pop-in">
-                  {AD_SLOGANS[currentAnimRound.playerChar.duelStyle]}
-                </div>
-              )}
-              <SpriteImage
-                spriteKey={currentAnimRound.playerChar.spriteKey}
-                alt={currentAnimRound.playerChar.nameAr}
-                className="h-16 w-16 drop-shadow-[0_6px_12px_rgba(34,211,238,0.45)]"
-              />
-              <span className="rounded-full bg-cyan-500/25 border border-cyan-400/50 px-2 py-0.5 text-[10px] font-black text-white">
-                {currentAnimRound.playerChar.nameAr}
-              </span>
-            </div>
-
-            {/* Rival's Defending Character */}
-            <div
-              className={`absolute bottom-4 left-4 flex flex-col items-center transition-all duration-500 ${
-                animStep === 'migrate' && currentAnimRound.winner === 'player'
-                  ? 'opacity-50 scale-95'
-                  : 'opacity-100 scale-105'
-              }`}
-            >
-              <SpriteImage
-                spriteKey={currentAnimRound.rivalChar.spriteKey}
-                alt={currentAnimRound.rivalChar.nameAr}
-                className="h-16 w-16 drop-shadow-[0_6px_12px_rgba(244,63,94,0.4)]"
-              />
-              <span className="rounded-full bg-rose-500/25 border border-rose-400/50 px-2 py-0.5 text-[10px] font-black text-white">
-                {currentAnimRound.rivalChar.nameAr}
-              </span>
-            </div>
-
-            {/* Round Outcome Banner */}
-            {animStep === 'migrate' && (
-              <div className="absolute inset-x-0 bottom-20 flex justify-center">
-                <span
-                  className={`rounded-full border px-3.5 py-1 text-xs font-black shadow-lg animate-pop-in ${
-                    currentAnimRound.winner === 'player'
-                      ? 'border-emerald-400 bg-emerald-500/30 text-emerald-100'
-                      : 'border-rose-400 bg-rose-500/30 text-rose-100'
-                  }`}
-                >
-                  {currentAnimRound.winner === 'player'
-                    ? '🎉 الزباين جم قهوتك!'
-                    : '🛡️ المنافس حافظ على زباينه!'}
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* POST-DUEL EXPLAINABLE ROUND-BY-ROUND BREAKDOWN */}
+      {/* POST-RAID BREAKDOWN */}
       {phase === 'result' && raidResult && (
         <div
           className={`rounded-3xl border-2 p-4 space-y-3.5 animate-pop-in shadow-2xl ${
@@ -585,7 +632,7 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
         <div className="rounded-2xl border border-rose-500/50 bg-rose-950/60 p-4 text-center space-y-3">
           <div className="flex items-center justify-center gap-2 text-rose-200 font-black text-sm">
             <Shield className="h-5 w-5" />
-            <span>تعذر إتمام التحدي</span>
+            <span>تعذر بدء الغارة</span>
           </div>
           <p className="text-xs font-bold text-rose-100/90">{errorMsg}</p>
           <button
