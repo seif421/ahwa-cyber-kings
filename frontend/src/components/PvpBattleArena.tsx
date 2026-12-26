@@ -348,25 +348,36 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
             </div>
           </div>
 
-          {/* Fair Stakes & Commit Button */}
-          <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2.5 text-[11px] font-bold text-amber-100 flex flex-wrap items-center justify-between gap-2">
-            <span>
-              الرهان: <strong className="text-amber-300">{formatNumber(stakeCoins)} ج</strong> •
-              الفوز: +{formatNumber(target.estimatedLootCoins)} ج • الخسارة: استرداد 50% + 2 كأس
-            </span>
-            <span className={predictedWin ? 'text-emerald-300 font-black' : 'text-rose-300 font-black'}>
-              التوقع: {predictedWins}-{predictedLosses}
-            </span>
-          </div>
+          {/* Sticky Bottom: Fair Stakes & Commit Button (always visible) */}
+          <div className="sticky bottom-0 z-20 -mx-1 px-1 pt-2 pb-1 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 space-y-2">
+            <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-1.5 text-[11px] font-bold text-amber-100 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                الرهان: <strong className="text-amber-300">{formatNumber(stakeCoins)} ج</strong> •
+                الفوز: +{formatNumber(target.estimatedLootCoins)} ج • الخسارة: استرداد 50% + 2 كأس
+              </span>
+              <span className={predictedWin ? 'text-emerald-300 font-black' : 'text-rose-300 font-black'}>
+                {predictedWins}-{predictedLosses}
+              </span>
+            </div>
 
-          <button
-            type="button"
-            onClick={() => void handleCommitDuel()}
-            className="w-full clash-btn-gold rounded-2xl py-3 text-sm font-black text-slate-950 flex items-center justify-center gap-2 shadow-lg"
-          >
-            <Swords className="h-4 w-4" />
-            <span>ابدأ تحدي القهوة (رهان {formatNumber(stakeCoins)} ج)</span>
-          </button>
+            <div className="grid grid-cols-[1fr_auto] gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCommitDuel()}
+                className="w-full clash-btn-gold rounded-2xl py-3 text-sm font-black text-slate-950 flex items-center justify-center gap-2 shadow-lg"
+              >
+                <Swords className="h-4 w-4" />
+                <span>ابدأ التحدي ({formatNumber(stakeCoins)} ج)</span>
+              </button>
+              <button
+                type="button"
+                onClick={onReturnToLobby}
+                className="rounded-2xl border border-slate-700 bg-slate-800 px-3.5 py-3 text-xs font-black text-slate-200 hover:text-white"
+              >
+                رجوع
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

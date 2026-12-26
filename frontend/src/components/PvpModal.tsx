@@ -106,7 +106,13 @@ export const PvpModal: React.FC = () => {
   if (activeModal !== 'pvp' || !player || !computed) return null;
 
   const cooldownSec = getRemainingSec(data?.raidCooldownEndsAt, serverTimeOffsetMs);
-  const canCloseModal = !activeTarget || battleFinished;
+  const canCloseModal = true;
+
+  function handleCloseAll() {
+    setActiveTarget(null);
+    setBattleFinished(false);
+    closeModal();
+  }
 
   function handleStartShowdown(target: PvpTarget) {
     if (activeTarget || cooldownSec > 0) return;
@@ -123,7 +129,7 @@ export const PvpModal: React.FC = () => {
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/80 backdrop-blur-sm p-0 sm:p-4"
       onClick={() => {
-        if (canCloseModal) closeModal();
+        if (canCloseModal) handleCloseAll();
       }}
     >
       <div
@@ -247,13 +253,6 @@ export const PvpModal: React.FC = () => {
             ) : (
               data?.targets.map((target) => {
                 const gov = GOVERNORATES_MAP[target.governorate];
-                const winChance = estimateWinChancePct(computed.totalPower, target.totalPower);
-                const chanceTone =
-                  winChance >= 60
-                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35'
-                    : winChance >= 45
-                      ? 'bg-amber-500/20 text-amber-300 border-amber-400/35'
-                      : 'bg-rose-500/20 text-rose-300 border-rose-400/35';
 
                 return (
                   <div
@@ -289,13 +288,11 @@ export const PvpModal: React.FC = () => {
                       </div>
 
                       <div className="text-left shrink-0">
-                        <div
-                          className={`rounded-lg border px-2 py-0.5 text-[10px] font-black ${chanceTone}`}
-                        >
-                          فرصة الفوز ~{winChance}%
+                        <div className="text-xs font-black text-amber-300">
+                          الرهان: {formatNumber(target.stakeCoins ?? target.hqLevel * 3_000)} ج
                         </div>
-                        <div className="mt-1 text-xs font-black text-amber-300">
-                          غنيمة ~{formatNumber(target.estimatedLootCoins)} ج
+                        <div className="mt-0.5 text-[11px] font-bold text-emerald-300">
+                          مكسب +{formatNumber(target.estimatedLootCoins)} ج
                         </div>
                       </div>
                     </div>
