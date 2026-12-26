@@ -38,6 +38,7 @@ export type ActiveModalType =
   | 'shop'
   | 'admin'
   | 'install'
+  | 'profile'
   | null;
 
 export type ToastKind = 'success' | 'error' | 'info' | 'reward';

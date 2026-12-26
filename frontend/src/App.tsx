@@ -10,6 +10,7 @@ import { BottomDock } from './components/BottomDock';
 import { BuildDrawer } from './components/BuildDrawer';
 import { CharactersModal } from './components/CharactersModal';
 import { InstallModal } from './components/InstallModal';
+import { ProfileModal } from './components/ProfileModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { LiveEventBanner } from './components/LiveEventBanner';
 import { OfflineGuard } from './components/OfflineGuard';
@@ -247,6 +248,7 @@ export const App: React.FC = () => {
           <PaymentShopModal />
           <AdminModal />
           <InstallModal />
+          <ProfileModal />
         </>
       )}
 

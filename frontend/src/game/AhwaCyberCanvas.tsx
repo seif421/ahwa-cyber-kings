@@ -523,17 +523,91 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
         .lineTo(divEnd.x, divEnd.y)
         .stroke({ width: 2, color: 0xfde047, alpha: 0.78 });
 
-      // 4. Unlocked expansion perimeter border
+      // 4. Low Perimeter Fence (سور بسيط) around the unlocked area with a front gate opening
       const uTop = gridToScreen(bounds.minX, bounds.minY);
       const uRight = gridToScreen(bounds.maxX + 1, bounds.minY);
       const uBottom = gridToScreen(bounds.maxX + 1, bounds.maxY + 1);
       const uLeft = gridToScreen(bounds.minX, bounds.maxY + 1);
-      dividerGfx
-        .poly([uTop.x, uTop.y, uRight.x, uRight.y, uBottom.x, uBottom.y, uLeft.x, uLeft.y])
-        .stroke({ width: 2.5, color: 0xfbbf24, alpha: 0.65 });
-
-      // 5. Cozy welcome street mat at entrance (middle of unlocked front edge)
       const midEntranceX = Math.floor((bounds.minX + bounds.maxX) / 2);
+      const gateLeftPt = gridToScreen(midEntranceX, bounds.maxY + 1);
+      const gateRightPt = gridToScreen(midEntranceX + 2, bounds.maxY + 1);
+
+      const fenceHeight = 14;
+      // Back-left fence (Ahwa warm wood/sandstone)
+      dividerGfx
+        .poly([
+          uTop.x, uTop.y,
+          uLeft.x, uLeft.y,
+          uLeft.x, uLeft.y - fenceHeight,
+          uTop.x, uTop.y - fenceHeight,
+        ])
+        .fill({ color: 0x78350f, alpha: 0.72 })
+        .stroke({ width: 1.5, color: 0xf59e0b, alpha: 0.75 });
+      // Back-right fence (Cyber sleek dark slate)
+      dividerGfx
+        .poly([
+          uTop.x, uTop.y,
+          uRight.x, uRight.y,
+          uRight.x, uRight.y - fenceHeight,
+          uTop.x, uTop.y - fenceHeight,
+        ])
+        .fill({ color: 0x1e293b, alpha: 0.75 })
+        .stroke({ width: 1.5, color: neonTheme ? 0xc026d3 : 0x38bdf8, alpha: 0.75 });
+      // Front-right fence (from uRight to uBottom)
+      dividerGfx
+        .poly([
+          uRight.x, uRight.y,
+          uBottom.x, uBottom.y,
+          uBottom.x, uBottom.y - fenceHeight,
+          uRight.x, uRight.y - fenceHeight,
+        ])
+        .fill({ color: 0x1e293b, alpha: 0.72 })
+        .stroke({ width: 1.5, color: neonTheme ? 0xc026d3 : 0x38bdf8, alpha: 0.7 });
+      // Front-left fence segment 1 (uLeft -> gateLeftPt)
+      dividerGfx
+        .poly([
+          uLeft.x, uLeft.y,
+          gateLeftPt.x, gateLeftPt.y,
+          gateLeftPt.x, gateLeftPt.y - fenceHeight,
+          uLeft.x, uLeft.y - fenceHeight,
+        ])
+        .fill({ color: 0x78350f, alpha: 0.72 })
+        .stroke({ width: 1.5, color: 0xf59e0b, alpha: 0.75 });
+      // Front-left fence segment 2 (gateRightPt -> uBottom)
+      dividerGfx
+        .poly([
+          gateRightPt.x, gateRightPt.y,
+          uBottom.x, uBottom.y,
+          uBottom.x, uBottom.y - fenceHeight,
+          gateRightPt.x, gateRightPt.y - fenceHeight,
+        ])
+        .fill({ color: 0x1e293b, alpha: 0.72 })
+        .stroke({ width: 1.5, color: neonTheme ? 0xc026d3 : 0x38bdf8, alpha: 0.7 });
+
+      // 5. Entrance Gate Archway (بوابة الدخول) + Welcome Mat
+      const gateH = 34;
+      // Left & right gate pillars
+      dividerGfx
+        .roundRect(gateLeftPt.x - 5, gateLeftPt.y - gateH, 10, gateH, 3)
+        .fill(0x92400e)
+        .stroke({ width: 1.5, color: 0xfbbf24 });
+      dividerGfx
+        .roundRect(gateRightPt.x - 5, gateRightPt.y - gateH, 10, gateH, 3)
+        .fill(0x1e293b)
+        .stroke({ width: 1.5, color: neonTheme ? 0xe879f9 : 0x22d3ee });
+      // Top crossbar arch between pillars
+      dividerGfx
+        .moveTo(gateLeftPt.x, gateLeftPt.y - gateH + 4)
+        .lineTo(gateRightPt.x, gateRightPt.y - gateH + 4)
+        .stroke({ width: 6, color: 0xb45309, alpha: 0.95 });
+      dividerGfx
+        .moveTo(gateLeftPt.x, gateLeftPt.y - gateH + 4)
+        .lineTo(gateRightPt.x, gateRightPt.y - gateH + 4)
+        .stroke({ width: 2, color: 0xfde047, alpha: 0.95 });
+      // Warm glowing lanterns on top of gate pillars
+      dividerGfx.circle(gateLeftPt.x, gateLeftPt.y - gateH - 3, 4.5).fill(0xfef08a);
+      dividerGfx.circle(gateRightPt.x, gateRightPt.y - gateH - 3, 4.5).fill(0x67e8f9);
+
       const entranceY = Math.min(MAP_SIZE - 1, bounds.maxY + 1);
       if (entranceY < MAP_SIZE) {
         const matDiamond = getFootprintDiamond(midEntranceX, entranceY, 2, 1);
@@ -588,9 +662,9 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
       cyberSign.position.set(cyberLabelPos.x, cyberLabelPos.y - 12);
       floorLayer.addChild(cyberSign);
 
-      // 8. Waiting Lounge Chairs & Animated Rotating Sitting Customers along entrance
+      // 8. Waiting Lounge Chairs & Animated Rotating Sitting Customers OUTSIDE the entrance gate
       waitingSeats.length = 0;
-      const waitY = Math.min(MAP_SIZE - 1, bounds.maxY + 1);
+      const waitY = Math.min(MAP_SIZE - 1, bounds.maxY + 2);
       if (waitY < MAP_SIZE) {
         const seatXs = [
           midEntranceX - 4,

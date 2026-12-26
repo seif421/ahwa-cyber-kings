@@ -72,15 +72,20 @@ export const TopHud: React.FC = () => {
       <div className="mx-auto flex max-w-4xl flex-col gap-1.5">
         {/* Row 1: Café identity + Utility buttons */}
         <div className="pointer-events-auto flex items-center justify-between gap-2">
-          {/* Café Identity Pill */}
-          <div className="glass-panel flex items-center gap-2 rounded-2xl border border-amber-400/35 px-2.5 py-1.5 shadow-lg min-w-0">
+          {/* Café Identity Pill (Clickable -> Profile Modal) */}
+          <button
+            type="button"
+            onClick={() => openModal('profile')}
+            title="عرض ملفك الشخصي"
+            className="glass-panel flex items-center gap-2 rounded-2xl border border-amber-400/35 px-3 py-1.5 min-h-[42px] shadow-lg min-w-0 text-right hover:border-amber-300 active:scale-[0.98] transition"
+          >
             <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 text-slate-950 font-black text-xs shadow">
               <span>{computed.hqLevel}</span>
               <Crown className="absolute -top-2 -right-1.5 h-3.5 w-3.5 text-yellow-300 drop-shadow" />
             </div>
             <div className="min-w-0 leading-tight">
               <div className="flex items-center gap-1.5">
-                <span className="truncate max-w-[125px] sm:max-w-[200px] text-xs sm:text-sm font-black text-white">
+                <span className="truncate max-w-[120px] sm:max-w-[200px] text-xs sm:text-sm font-black text-white">
                   {player.username}
                 </span>
                 {player.vipGoldBadge && (
@@ -111,7 +116,7 @@ export const TopHud: React.FC = () => {
                 )}
               </div>
             </div>
-          </div>
+          </button>
 
           {/* Quick Utility Buttons (Music, Install, Admin, Logout) */}
           <div className="flex items-center gap-1.5 shrink-0">
