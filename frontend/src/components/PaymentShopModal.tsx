@@ -538,51 +538,21 @@ export const PaymentShopModal: React.FC = () => {
               </form>
             ) : (
               /* STEP 1: Pick Pack & Payment Method */
-              <div className="space-y-4">
-                {/* High-Value Benefits Strip: VIP + 2nd Builder */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="rounded-2xl border border-amber-400/35 bg-gradient-to-l from-amber-500/15 via-slate-900/90 to-slate-950/90 p-2.5">
-                    <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
-                      <Crown className="h-3.5 w-3.5 shrink-0" />
-                      <span>VIP المعلم الذهبي</span>
-                    </div>
-                    <ul className="mt-1 space-y-0.5 text-[10px] font-bold text-slate-200">
-                      <li>• +{VIP_BONUSES.passiveIncomeBonusPct}% أرباح وكاش أوفلاين</li>
-                      <li>• تاج ذهبي مميز + ثيم نيون حصري</li>
-                      <li>• أسرع تطور (-{VIP_BONUSES.upgradeTimeReductionPct}% وقت) و +{VIP_BONUSES.orderRewardBonusPct}% مكافآت</li>
-                    </ul>
-                  </div>
-
-                  <div className="rounded-2xl border border-cyan-400/35 bg-gradient-to-l from-cyan-500/15 via-slate-900/90 to-slate-950/90 p-2.5">
-                    <div className="flex items-center gap-1.5 text-xs font-black text-cyan-300">
-                      <Hammer className="h-3.5 w-3.5 shrink-0" />
-                      <span>الفني التاني الدائم</span>
-                    </div>
-                    <ul className="mt-1 space-y-0.5 text-[10px] font-bold text-slate-200">
-                      <li>• ابني وطور محطتين في نفس الوقت للأبد!</li>
-                      <li>• ضاعف سرعة توسّع قهوتك والسايبر</li>
-                      <li>
-                        • يشمل +{formatNumber(PAYMENT_SKUS.pack_builder2.rewards.gems)} جوهرة هدية
-                        فورية 💎
-                      </li>
-                    </ul>
-                  </div>
-                </div>
-
+              <div className="space-y-3.5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   {PAYMENT_SKU_LIST.map((sku) => {
                     const isSelected = selectedSkuId === sku.id;
-                    const alreadyOwned =
+                    const alreadyActive =
                       sku.id === 'pack_builder2' && player.builderSlots >= 2;
                     const highlightBadge = getPackHighlightBadge(sku.id, sku.badgeAr);
                     return (
                       <button
                         key={sku.id}
                         type="button"
-                        disabled={alreadyOwned}
+                        disabled={alreadyActive}
                         onClick={() => setSelectedSkuId(sku.id)}
                         className={`relative rounded-2xl border p-3.5 pt-4 text-right transition ${
-                          alreadyOwned
+                          alreadyActive
                             ? 'border-emerald-500/30 bg-emerald-950/25 opacity-70 cursor-not-allowed'
                             : isSelected
                               ? 'border-amber-400 bg-gradient-to-b from-amber-500/20 to-slate-900 ring-2 ring-amber-400/45 shadow-lg shadow-amber-500/15'
@@ -606,7 +576,7 @@ export const PaymentShopModal: React.FC = () => {
                           </span>
                         </div>
 
-                        <p className="mt-1.5 text-[11px] font-semibold text-slate-300 leading-snug">
+                        <p className="mt-1 text-[11px] font-semibold text-slate-300 leading-snug">
                           {sku.subtitleAr}
                         </p>
 
@@ -617,7 +587,7 @@ export const PaymentShopModal: React.FC = () => {
                           {sku.rewards.extraBuilderPermanent && (
                             <span className="inline-flex items-center gap-0.5 rounded-lg bg-orange-500/20 px-2 py-0.5 text-orange-200">
                               <Hammer className="h-3 w-3" />
-                              صنايعي 2 دائم
+                              شغلة واحدة
                             </span>
                           )}
                           {sku.rewards.vipDays && (
@@ -629,14 +599,14 @@ export const PaymentShopModal: React.FC = () => {
                           {sku.rewards.instantSpeedups && (
                             <span className="inline-flex items-center gap-0.5 rounded-lg bg-cyan-500/20 px-2 py-0.5 text-cyan-200">
                               <Sparkles className="h-3 w-3" />
-                              تسريع فوري ×{sku.rewards.instantSpeedups}
+                              تسريع ×{sku.rewards.instantSpeedups}
                             </span>
                           )}
                         </div>
 
-                        {alreadyOwned && (
+                        {alreadyActive && (
                           <div className="mt-2 text-[11px] font-black text-emerald-300">
-                            ✓ مفعّل بالفعل على حسابك
+                            ✓ معاك صنايعي تاني جاهز
                           </div>
                         )}
                       </button>
@@ -647,25 +617,25 @@ export const PaymentShopModal: React.FC = () => {
                 {/* Payment Method Picker */}
                 <div className="rounded-2xl border border-white/10 bg-slate-950/75 p-3">
                   <div className="mb-2 text-xs font-extrabold text-slate-300">
-                    شحن بالـ InstaPay / Vodafone Cash 💳 — اختر طريقتك:
+                    طريقة الدفع:
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => setMethod('instapay')}
-                      className={`flex items-center justify-center gap-2 rounded-xl border py-3 text-xs sm:text-sm font-black transition ${
+                      className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-xs sm:text-sm font-black transition ${
                         method === 'instapay'
                           ? 'border-violet-400 bg-violet-500/25 text-white shadow'
                           : 'border-white/10 bg-slate-900 text-slate-400 hover:text-white'
                       }`}
                     >
                       <Wallet className="h-4 w-4 text-violet-300" />
-                      <span>إنستاباي (InstaPay)</span>
+                      <span>InstaPay</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setMethod('vodafone_cash')}
-                      className={`flex items-center justify-center gap-2 rounded-xl border py-3 text-xs sm:text-sm font-black transition ${
+                      className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-xs sm:text-sm font-black transition ${
                         method === 'vodafone_cash'
                           ? 'border-rose-400 bg-rose-500/25 text-white shadow'
                           : 'border-white/10 bg-slate-900 text-slate-400 hover:text-white'
@@ -692,8 +662,8 @@ export const PaymentShopModal: React.FC = () => {
                   className="w-full clash-btn-gold rounded-2xl py-3 text-sm sm:text-base font-black text-slate-950 disabled:opacity-50 tabular-nums"
                 >
                   {busy
-                    ? 'جاري تجهيز بيانات التحويل...'
-                    : `متابعة الدفع — ${formatNumber(PAYMENT_SKUS[selectedSkuId].priceEgp)} جنيه مصري`}
+                    ? 'جاري التجهيز...'
+                    : `ادفع ${formatNumber(PAYMENT_SKUS[selectedSkuId].priceEgp)} ج.م`}
                 </button>
               </div>
             )

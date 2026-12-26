@@ -350,14 +350,27 @@ gameRoutes.post('/build', async (c) => {
   const status = isInstant ? 'active' : 'building';
   const stationId = `st_${crypto.randomUUID()}`;
 
+  const nextBuildersTotal =
+    computed.activeBuildersUsed >= 1 && playerRow.builders_total > 1
+      ? 1
+      : playerRow.builders_total;
+
   const batchRes = await c.env.DB.batch([
     c.env.DB.prepare(
       `UPDATE players
        SET coins = coins - ?,
+           builders_total = ?,
            state_version = state_version + 1,
            updated_at = ?
        WHERE id = ? AND state_version = ? AND coins >= ?`,
-    ).bind(lvl1Cfg.costCoins, nowMs, playerId, playerRow.state_version, lvl1Cfg.costCoins),
+    ).bind(
+      lvl1Cfg.costCoins,
+      nextBuildersTotal,
+      nowMs,
+      playerId,
+      playerRow.state_version,
+      lvl1Cfg.costCoins,
+    ),
 
     c.env.DB.prepare(
       `INSERT INTO stations
@@ -517,14 +530,27 @@ gameRoutes.post('/upgrade', async (c) => {
   const durationSec = getEffectiveUpgradeDurationSec(station.type, nextLevel, computed.isVipActive);
   const completesAt = nowMs + durationSec * 1000;
 
+  const nextBuildersTotal =
+    computed.activeBuildersUsed >= 1 && playerRow.builders_total > 1
+      ? 1
+      : playerRow.builders_total;
+
   const batchRes = await c.env.DB.batch([
     c.env.DB.prepare(
       `UPDATE players
        SET coins = coins - ?,
+           builders_total = ?,
            state_version = state_version + 1,
            updated_at = ?
        WHERE id = ? AND state_version = ? AND coins >= ?`,
-    ).bind(nextCfg.costCoins, nowMs, playerId, playerRow.state_version, nextCfg.costCoins),
+    ).bind(
+      nextCfg.costCoins,
+      nextBuildersTotal,
+      nowMs,
+      playerId,
+      playerRow.state_version,
+      nextCfg.costCoins,
+    ),
 
     c.env.DB.prepare(
       `UPDATE stations

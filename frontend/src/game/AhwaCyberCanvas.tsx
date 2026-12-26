@@ -407,10 +407,7 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
     const buildFloor = (bounds: GridBounds, neonTheme: boolean) => {
       floorLayer.removeChildren();
 
-      const ahwaTex = gameAssets.getAsset('floor_ahwa');
-      const cyberTex = gameAssets.getAsset('floor_cyber');
-
-      // 1. 3D Elevated Cairo Block Slab beneath the 16x16 isometric map
+      // 1. 3D Elevated Cairo Block Slab beneath the isometric map
       const slabGfx = new Graphics();
       const top = gridToScreen(0, 0);
       const right = gridToScreen(MAP_SIZE, 0);
@@ -430,23 +427,23 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
           left.x - 12,
           left.y + thickness + 12,
         ])
-        .fill({ color: 0x020617, alpha: 0.55 });
+        .fill({ color: 0x020617, alpha: 0.52 });
 
-      // Left slab wall (Ahwa terracotta stone)
+      // Left slab wall (warm sandstone curb)
       slabGfx
         .poly([left.x, left.y, bottom.x, bottom.y, bottom.x, bottom.y + thickness, left.x, left.y + thickness])
-        .fill(0x451a03)
-        .stroke({ width: 1.5, color: 0x78350f });
+        .fill(0x5c3d24)
+        .stroke({ width: 1.5, color: 0x8c6239 });
 
-      // Right slab wall (Cyber dark slate)
+      // Right slab wall (modern dark concrete curb)
       slabGfx
         .poly([bottom.x, bottom.y, right.x, right.y, right.x, right.y + thickness, bottom.x, bottom.y + thickness])
-        .fill(0x0f172a)
-        .stroke({ width: 1.5, color: neonTheme ? 0xa855f7 : 0x06b6d4 });
+        .fill(0x1e293b)
+        .stroke({ width: 1.5, color: neonTheme ? 0x7c3aed : 0x475569 });
 
       floorLayer.addChild(slabGfx);
 
-      // 2. Render 16x16 tiles split between Ahwa (x <= 7) and Cyber (x >= 8)
+      // 2. Render realistic ceramic tiles (Ahwa) & polished slate tiles (Cyber)
       const tileGfx = new Graphics();
       const lockedOverlayGfx = new Graphics();
 
@@ -457,69 +454,47 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
           const diamond = getFootprintDiamond(x, y, 1, 1);
           const checker = (x + y) % 2 === 0;
 
-          if (isAhwa && ahwaTex) {
-            const tileSprite = new Sprite(ahwaTex.texture);
-            tileSprite.anchor.set(ahwaTex.entry.anchorX, ahwaTex.entry.anchorY);
-            const center = getFootprintCenterScreen(x, y, 1, 1);
-            tileSprite.position.set(center.x, center.y);
-            // 256x256 texture contains an isometric diamond (~248x140 opaque); scale canvas so diamond matches TILE_W x TILE_H
-            tileSprite.width = (256 / 248) * (TILE_W + 1.5);
-            tileSprite.height = (256 / 140) * (TILE_H + 1.2);
-            tileSprite.alpha = unlocked ? 1 : 0.44;
-            floorLayer.addChild(tileSprite);
-          } else if (!isAhwa && cyberTex) {
-            const tileSprite = new Sprite(cyberTex.texture);
-            tileSprite.anchor.set(cyberTex.entry.anchorX, cyberTex.entry.anchorY);
-            const center = getFootprintCenterScreen(x, y, 1, 1);
-            tileSprite.position.set(center.x, center.y);
-            tileSprite.width = (256 / 248) * (TILE_W + 1.5);
-            tileSprite.height = (256 / 140) * (TILE_H + 1.2);
-            tileSprite.alpha = unlocked ? 1 : 0.44;
-            floorLayer.addChild(tileSprite);
-          } else {
-            // Crisp procedural Cairo mosaic (Ahwa) & Neon esports tiles (Cyber)
-            const fillColor = isAhwa
+          // Realistic warm Egyptian ceramic/sandstone (Ahwa) vs sleek matte charcoal slate (Cyber)
+          const fillColor = isAhwa
+            ? checker
+              ? 0xd6b48c
+              : 0xc8a278
+            : neonTheme
               ? checker
-                ? 0xc27a44
-                : 0xb06735
-              : neonTheme
-                ? checker
-                  ? 0x1e1640
-                  : 0x151033
-                : checker
-                  ? 0x18233c
-                  : 0x111a2e;
-            const strokeColor = isAhwa
-              ? 0x78350f
-              : neonTheme
-                ? 0xa855f7
-                : 0x0ea5e9;
+                ? 0x251d42
+                : 0x1d1636
+              : checker
+                ? 0x243044
+                : 0x1c2638;
 
+          const groutColor = isAhwa
+            ? 0x8d6748
+            : neonTheme
+              ? 0x4c1d95
+              : 0x334155;
+
+          tileGfx
+            .poly(diamond)
+            .fill({ color: fillColor, alpha: unlocked ? 1 : 0.55 })
+            .stroke({
+              width: 1,
+              color: groutColor,
+              alpha: unlocked ? (isAhwa ? 0.45 : 0.5) : 0.25,
+            });
+
+          // Subtle top-left ceramic/porcelain light reflection on unlocked tiles
+          if (unlocked && checker) {
+            const c = getFootprintCenterScreen(x, y, 1, 1);
             tileGfx
-              .poly(diamond)
-              .fill({ color: fillColor, alpha: unlocked ? 0.98 : 0.46 })
-              .stroke({
-                width: 1,
-                color: strokeColor,
-                alpha: unlocked ? (isAhwa ? 0.32 : neonTheme ? 0.42 : 0.28) : 0.16,
+              .poly([c.x, c.y - 7, c.x + 14, c.y, c.x, c.y + 7, c.x - 14, c.y])
+              .fill({
+                color: isAhwa ? 0xfffbeb : 0x94a3b8,
+                alpha: isAhwa ? 0.14 : 0.06,
               });
-
-            // Subtle Egyptian geometric diamond accent on unlocked Ahwa tiles
-            if (isAhwa && unlocked && checker) {
-              const c = getFootprintCenterScreen(x, y, 1, 1);
-              tileGfx
-                .poly([c.x, c.y - 6, c.x + 12, c.y, c.x, c.y + 6, c.x - 12, c.y])
-                .fill({ color: 0xfde68a, alpha: 0.16 });
-            }
-            // Subtle cyber circuit node on unlocked Cyber tiles
-            if (!isAhwa && unlocked && !checker) {
-              const c = getFootprintCenterScreen(x, y, 1, 1);
-              tileGfx.circle(c.x, c.y, 2).fill({ color: neonTheme ? 0xe879f9 : 0x22d3ee, alpha: 0.3 });
-            }
           }
 
           if (!unlocked) {
-            lockedOverlayGfx.poly(diamond).fill({ color: 0x050816, alpha: 0.34 });
+            lockedOverlayGfx.poly(diamond).fill({ color: 0x0f172a, alpha: 0.42 });
           }
         }
       }
@@ -527,14 +502,14 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
       floorLayer.addChild(tileGfx);
       floorLayer.addChild(lockedOverlayGfx);
 
-      // 3. Glowing zone divider strip between Ahwa and Cyber
+      // 3. Clean wood & brass threshold strip between Ahwa and Cyber
       const dividerGfx = new Graphics();
       const divStart = gridToScreen(AHWA_ZONE_MAX_X + 1, 0);
       const divEnd = gridToScreen(AHWA_ZONE_MAX_X + 1, MAP_SIZE);
       dividerGfx
         .moveTo(divStart.x, divStart.y)
         .lineTo(divEnd.x, divEnd.y)
-        .stroke({ width: 5, color: neonTheme ? 0xe879f9 : 0x22d3ee, alpha: 0.32 });
+        .stroke({ width: 5, color: 0x451a03, alpha: 0.7 });
       dividerGfx
         .moveTo(divStart.x, divStart.y)
         .lineTo(divEnd.x, divEnd.y)
