@@ -43,10 +43,14 @@ export type StationType =
   | 'shisha_station'
   | 'domino_table'
   | 'match_tv'
+  | 'billiard_table'
+  | 'juice_bar'
   | 'gaming_pc'
   | 'ps5_booth'
   | 'fiber_router'
-  | 'ac_generator';
+  | 'ac_generator'
+  | 'vr_pod'
+  | 'streaming_booth';
 
 export type StationLevel = 1 | 2 | 3 | 4 | 5;
 

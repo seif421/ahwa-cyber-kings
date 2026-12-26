@@ -866,15 +866,6 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
             />
           </div>
         </div>
-
-        {/* Live Egyptian Arabic Commentator Ticker */}
-        <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-amber-400/25 bg-slate-900/90 px-3 py-2">
-          <Mic className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400 animate-pulse" />
-          <p className="text-[11px] sm:text-xs font-bold leading-relaxed text-amber-100">
-            <span className="text-amber-400 font-black">المعلّق: </span>
-            {commentary}
-          </p>
-        </div>
       </div>
 
       {/* =================================================================== */}
@@ -1266,9 +1257,8 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
               {raidResult.won ? '🏆' : '😤'}
             </div>
             <h3 className="text-xl sm:text-2xl font-black text-white">
-              {raidResult.won ? 'انتصار ساحق يا معلم!' : 'الجولة دي راحت عليهم!'}
+              {raidResult.won ? 'فوز! 🏆' : 'خسارة 😤'}
             </h3>
-            <p className="text-xs font-bold text-slate-200">{raidResult.summaryAr}</p>
           </div>
 
           {/* Round-by-Round Recap (3 Badges) */}

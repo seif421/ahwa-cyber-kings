@@ -422,6 +422,46 @@ function buildProceduralStation(
       g.circle(26, baseY - 34, 7).fill(0x334155).stroke({ width: 1.5, color: 0x38bdf8 });
       return { graphics: g, height: 74 };
     }
+
+    case 'juice_bar': {
+      // Fresh Egyptian sugarcane & mango juice stand
+      drawIsoBox(g, 0, baseY - 2, 28, 14, 28, 14, 22, 0x15803d, 0x166534, 0x14532d);
+      drawIsoBox(g, 0, baseY - 24, 30, 15, 30, 15, 4, 0xfef9c3, 0xd9f99d, 0xbef264);
+      g.roundRect(-10, baseY - 44, 10, 16, 3).fill(0x84cc16).stroke({ width: 1.5, color: 0x365314 });
+      g.roundRect(4, baseY - 42, 10, 14, 3).fill(0xf59e0b).stroke({ width: 1.5, color: 0x78350f });
+      return { graphics: g, height: 68 };
+    }
+
+    case 'billiard_table': {
+      // Classic green felt billiard table with wooden rails
+      drawIsoBox(g, 0, baseY - 2, 54, 27, 28, 14, 16, 0x78350f, 0x5c260a, 0x451a03);
+      drawIsoBox(g, 0, baseY - 18, 48, 24, 24, 12, 4, 0x16a34a, 0x15803d, 0x166534);
+      // Billiard balls
+      g.circle(-8, baseY - 26, 2.5).fill(0xffffff);
+      g.circle(4, baseY - 24, 2.5).fill(0xef4444);
+      g.circle(9, baseY - 27, 2.5).fill(0xfacc15);
+      return { graphics: g, height: 64 };
+    }
+
+    case 'vr_pod': {
+      // Futuristic VR gaming pod with glowing visor arch
+      drawIsoBox(g, 0, baseY - 2, 50, 25, 28, 14, 10, 0x312e81, 0x1e1b4b, 0x0f172a);
+      g.roundRect(-18, baseY - 52, 36, 34, 12)
+        .fill(0x1e293b)
+        .stroke({ width: 2.5, color: neonTheme ? 0xe879f9 : 0x22d3ee });
+      g.roundRect(-10, baseY - 42, 20, 10, 4).fill(neonTheme ? 0xd946ef : 0x06b6d4);
+      return { graphics: g, height: 80 };
+    }
+
+    case 'streaming_booth': {
+      // Glass-walled esports streaming studio with ring light & mic
+      drawIsoBox(g, 0, baseY - 2, 58, 29, 58, 29, 32, 0x1e1b4b, 0x1e293b, 0x0f172a);
+      drawIsoBox(g, 0, baseY - 34, 60, 30, 60, 30, 5, 0xec4899, 0x9333ea, 0x6b21a8);
+      // Ring light glow
+      g.circle(0, baseY - 24, 10).stroke({ width: 3, color: 0xf472b6 });
+      g.circle(0, baseY - 24, 4).fill(0x22d3ee);
+      return { graphics: g, height: 96 };
+    }
   }
 }
 
