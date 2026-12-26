@@ -269,6 +269,19 @@ export const apiClient = {
     });
   },
 
+  phoneAuth(body: {
+    mode: 'login' | 'register';
+    phone: string;
+    username?: string;
+    governorate?: string;
+  }): Promise<VerifyOtpResponse> {
+    return apiRequest<VerifyOtpResponse>('/api/auth/phone-login', {
+      method: 'POST',
+      body,
+      auth: false,
+    });
+  },
+
   // ---- Game Engine ----
   syncGame(): Promise<GameSyncResponse> {
     return apiRequest<GameSyncResponse>('/api/game/sync', {

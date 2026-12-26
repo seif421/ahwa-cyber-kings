@@ -82,7 +82,7 @@ async function importHmacKey(secret: string): Promise<CryptoKey> {
 export async function signJwt(
   payload: Omit<AuthJwtPayload, 'iat' | 'exp'>,
   secret: string,
-  expiresInSec: number = 30 * 24 * 60 * 60,
+  expiresInSec: number = 365 * 24 * 60 * 60,
 ): Promise<string> {
   const nowSec = Math.floor(Date.now() / 1000);
   const fullPayload: AuthJwtPayload = {

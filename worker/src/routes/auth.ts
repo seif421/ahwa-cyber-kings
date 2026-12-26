@@ -518,3 +518,163 @@ authRoutes.post('/verify-otp', async (c) => {
 
   return c.json(response, 200);
 });
+
+// -----------------------------------------------------------------------------
+// POST /api/auth/phone-login — Direct Egyptian Phone Login / Register
+// -----------------------------------------------------------------------------
+authRoutes.post('/phone-login', async (c) => {
+  let body: {
+    mode?: 'login' | 'register';
+    phone?: string;
+    username?: string;
+    governorate?: GovernorateId;
+  };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json(
+      { ok: false as const, error: 'Invalid JSON body', code: 'INVALID_JSON', messageAr: 'بيانات غير صالحة.' },
+      400,
+    );
+  }
+
+  const mode = body.mode === 'register' ? 'register' : 'login';
+  const phone = (body.phone ?? '').replace(/\s+/g, '').trim();
+  if (!isValidEgyptPhone(phone)) {
+    return c.json(
+      {
+        ok: false as const,
+        error: 'Invalid Egyptian phone',
+        code: 'INVALID_PHONE',
+        messageAr: 'اكتب رقم موبايل مصري صحيح (11 رقم يبدأ بـ 010 / 011 / 012 / 015).',
+      },
+      400,
+    );
+  }
+
+  const nowMs = Date.now();
+  let playerId: string;
+  let playerEmail: string;
+  let isNewPlayer = false;
+
+  if (mode === 'login') {
+    const existing = await c.env.DB.prepare(
+      'SELECT * FROM players WHERE phone = ? AND is_bot = 0',
+    )
+      .bind(phone)
+      .first<PlayerRow>();
+
+    if (!existing) {
+      return c.json(
+        {
+          ok: false as const,
+          error: 'Account not found',
+          code: 'ACCOUNT_NOT_FOUND',
+          messageAr: 'الرقم ده مش مسجل — اضغط «حساب جديد» عشان تفتح قهوتك.',
+        },
+        404,
+      );
+    }
+    playerId = existing.id;
+    playerEmail = existing.email;
+  } else {
+    const username = (body.username ?? '').trim();
+    const governorate = body.governorate ?? 'cairo';
+
+    if (!isValidUsername(username)) {
+      return c.json(
+        {
+          ok: false as const,
+          error: 'Invalid username',
+          code: 'INVALID_USERNAME',
+          messageAr: 'اسم القهوة لازم يكون من 3 لـ 24 حرف أو رقم.',
+        },
+        400,
+      );
+    }
+
+    const dupPhone = await c.env.DB.prepare('SELECT id FROM players WHERE phone = ?')
+      .bind(phone)
+      .first<{ id: string }>();
+
+    if (dupPhone) {
+      return c.json(
+        {
+          ok: false as const,
+          error: 'Phone already registered',
+          code: 'PHONE_EXISTS',
+          messageAr: 'الرقم ده مسجل قبل كده — اضغط «تسجيل الدخول».',
+        },
+        409,
+      );
+    }
+
+    playerId = `plr_${crypto.randomUUID()}`;
+    playerEmail = `${phone}@phone.ahwacyber.local`;
+    isNewPlayer = true;
+
+    const batchStatements = [
+      c.env.DB.prepare(
+        `INSERT INTO players (
+          id, username, email, phone, governorate,
+          coins, gems, trophies, hq_level, builders_total,
+          instant_speedups, vip_until, vip_badge, neon_theme,
+          shield_until, last_collected_at, state_version,
+          is_bot, is_admin, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, 0, NULL, ?, 1, 0, 0, ?, ?)`,
+      ).bind(
+        playerId,
+        username,
+        playerEmail,
+        phone,
+        governorate,
+        STARTING_RESOURCES.coins,
+        STARTING_RESOURCES.gems,
+        STARTING_RESOURCES.trophies,
+        1,
+        STARTING_RESOURCES.builderSlots,
+        STARTING_RESOURCES.instantSpeedups,
+        nowMs,
+        nowMs,
+        nowMs,
+      ),
+      ...STARTER_STATIONS.map((st) =>
+        c.env.DB.prepare(
+          `INSERT INTO stations (
+            id, player_id, type, level, target_level, status,
+            grid_x, grid_y, upgrade_completes_at, created_at
+          ) VALUES (?, ?, ?, ?, ?, 'active', ?, ?, NULL, ?)`,
+        ).bind(
+          `st_${crypto.randomUUID()}`,
+          playerId,
+          st.type,
+          st.level,
+          st.level,
+          st.x,
+          st.y,
+          nowMs,
+        ),
+      ),
+    ];
+
+    await c.env.DB.batch(batchStatements);
+  }
+
+  const token = await signJwt({ sub: playerId, email: playerEmail }, c.env.JWT_SECRET);
+  const synced = await loadAndAutoCompletePlayer(c.env, playerId, { nowMs });
+  if (!synced) {
+    return c.json(
+      { ok: false as const, error: 'Failed to load player state', code: 'STATE_LOAD_ERROR', messageAr: 'تعذر تحميل بيانات القهوة.' },
+      500,
+    );
+  }
+
+  const state = await buildGameStatePayload(c.env, synced, { allowSpawnEvent: false });
+  const response: VerifyOtpResponse = {
+    ok: true,
+    token,
+    isNewPlayer,
+    state,
+  };
+  return c.json(response, 200);
+});
