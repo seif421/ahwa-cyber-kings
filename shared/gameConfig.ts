@@ -856,7 +856,7 @@ export const GEM_SHOP_ITEMS: Record<GemActionType, GemShopItemConfig> = {
     id: 'coin_vault',
     nameAr: 'خزنة كاش فورية',
     nameEn: 'Instant Cash Vault',
-    descriptionAr: '+35,000 جنيه × مستوى المقر',
+    descriptionAr: '+1,500,000 جنيه كاش فوري',
     icon: '💰',
     costGems: 150,
     badgeAr: 'كاش سريع',
@@ -874,9 +874,11 @@ export const GEM_SHOP_ITEMS: Record<GemActionType, GemShopItemConfig> = {
 
 export const GEM_SHOP_ITEM_LIST: GemShopItemConfig[] = Object.values(GEM_SHOP_ITEMS);
 
-export function getCoinVaultAmount(hqLevel: number): number {
-  const clamped = Math.max(1, Math.min(5, Math.floor(hqLevel)));
-  return 35_000 * clamped;
+/** Exact exchange rate: 100,000 EGP = 10 jewels (10,000 EGP per jewel). */
+export const COINS_PER_GEM = 10_000;
+
+export function getCoinVaultAmount(_hqLevel: number): number {
+  return GEM_SHOP_ITEMS.coin_vault.costGems * COINS_PER_GEM;
 }
 
 // -----------------------------------------------------------------------------
@@ -1128,11 +1130,11 @@ export function computeUtilityBill(
 
 /**
  * Convert an EGP coin price into its equivalent jewel (gem) price.
- * 1,000,000 EGP = 100 gems, 500,000 EGP = 50 gems (1 gem per 10,000 EGP).
+ * 100,000 EGP = 10 jewels (1 jewel per 10,000 EGP).
  */
 export function getGemCostForCoins(coinCost: number): number {
   if (coinCost <= 0) return 0;
-  return Math.max(1, Math.round(coinCost / 10_000));
+  return Math.max(1, Math.round(coinCost / COINS_PER_GEM));
 }
 
 /**
