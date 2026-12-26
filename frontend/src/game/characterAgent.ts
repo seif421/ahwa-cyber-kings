@@ -373,25 +373,25 @@ class CharacterAgent {
       resolution: 2,
       style: {
         fontFamily: 'Cairo, Tajawal, system-ui, sans-serif',
-        fontSize: 10.5,
-        fontWeight: isStaff || this.profile.isVip ? '800' : '700',
-        fill: this.profile.isVip ? 0xfde047 : isStaff ? 0xfef3c7 : 0xe2e8f0,
+        fontSize: 18,
+        fontWeight: '800',
+        fill: this.profile.isVip ? 0xfde047 : isStaff ? 0xfef3c7 : 0xf8fafc,
       },
     });
     label.anchor.set(0.5);
 
-    const padX = 6;
-    const w = Math.max(40, label.width + padX * 2);
-    const h = 16;
+    const padX = 10;
+    const w = Math.max(56, label.width + padX * 2);
+    const h = 26;
 
     const pill = new Graphics();
     pill
-      .roundRect(-w / 2, -h / 2, w, h, 8)
-      .fill({ color: 0x0f172a, alpha: 0.8 })
-      .stroke({ width: 1.1, color: accent, alpha: isStaff || this.profile.isVip ? 0.95 : 0.55 });
+      .roundRect(-w / 2, -h / 2, w, h, 11)
+      .fill({ color: 0x0f172a, alpha: 0.88 })
+      .stroke({ width: 1.5, color: accent, alpha: isStaff || this.profile.isVip ? 0.95 : 0.65 });
 
     this.nameplateContainer.addChild(pill, label);
-    this.nameplateContainer.position.set(0, 13);
+    this.nameplateContainer.position.set(0, 18);
   }
 
   public showBubble(
