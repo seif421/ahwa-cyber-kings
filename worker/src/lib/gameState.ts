@@ -277,7 +277,7 @@ export async function loadAndAutoCompletePlayer(
       try {
         unpaidBill = JSON.parse(playerRow.unpaid_bill_json) as UtilityBill;
       } catch {
-        unpaidBill = computeUtilityBill(computed.hqLevel, mappedStations, nowMs);
+        unpaidBill = computeUtilityBill(computed.hqLevel, mappedStations, nowMs, playerRow.coins);
       }
     } else if (playerRow.next_bill_due_at == null) {
       const firstDue = nowMs + BILL_INTERVAL_MS;
@@ -287,7 +287,7 @@ export async function loadAndAutoCompletePlayer(
           .bind(firstDue, playerId),
       );
     } else if (nowMs >= playerRow.next_bill_due_at) {
-      unpaidBill = computeUtilityBill(computed.hqLevel, mappedStations, nowMs);
+      unpaidBill = computeUtilityBill(computed.hqLevel, mappedStations, nowMs, playerRow.coins);
       playerRow.unpaid_bill_total = unpaidBill.total;
       playerRow.unpaid_bill_json = JSON.stringify(unpaidBill);
       extraUpdates.push(

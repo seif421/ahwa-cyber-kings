@@ -1049,28 +1049,17 @@ export function computePendingCoins(
  * Rent (إيجار المكان) + Electricity (كهرباء) + Water (مياه) + Gas (غاز).
  */
 export function computeUtilityBill(
-  hqLevel: number,
-  stations: PlacedStation[],
+  _hqLevel: number,
+  _stations: PlacedStation[],
   nowMs: number = Date.now(),
+  playerCoins: number = 0,
 ): UtilityBill {
-  const lvl = Math.max(1, Math.min(5, Math.floor(hqLevel)));
-  const activeStations = stations.filter((s) => s.type !== 'cafe_hq');
-  const cyberCount = activeStations.filter(
-    (s) => s.type === 'gaming_pc' || s.type === 'ps5_booth' || s.type === 'fiber_router' || s.type === 'ac_generator',
-  ).length;
-  const tvCount = activeStations.filter((s) => s.type === 'match_tv').length;
-  const ahwaCount = activeStations.filter(
-    (s) => s.type === 'tea_bar' || s.type === 'shisha_station' || s.type === 'domino_table',
-  ).length;
-  const gasStationCount = activeStations.filter(
-    (s) => s.type === 'tea_bar' || s.type === 'shisha_station',
-  ).length;
-
-  const rent = 9_500 * lvl + 1_100 * activeStations.length;
-  const electricity = 2_200 + 1_600 * cyberCount + 1_100 * tvCount;
-  const water = 1_400 + 950 * ahwaCount;
-  const gas = 1_100 + 850 * gasStationCount;
-  const total = rent + electricity + water + gas;
+  const safeCoins = Math.max(0, Math.floor(playerCoins));
+  const total = Math.max(500, Math.round(safeCoins * 0.35));
+  const rent = Math.round(total * 0.55);
+  const electricity = Math.round(total * 0.2);
+  const water = Math.round(total * 0.15);
+  const gas = Math.max(0, total - rent - electricity - water);
 
   return {
     rent,

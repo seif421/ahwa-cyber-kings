@@ -1212,22 +1212,18 @@ gameRoutes.post('/serve-order', async (c) => {
   }
 
   const cfg = ORDER_CONFIG[orderType];
-  const hqScale = 1 + (synced.computed.hqLevel - 1) * 0.45;
-  const incomeBonus = Math.min(18_000, Math.floor(synced.computed.coinsPerMin * 0.08));
-  const comboMult = 1 + (combo - 1) * 0.15;
-
+  const FLAT_ORDER_REWARDS: Record<CustomerOrderType, number> = {
+    tea: 1_000,
+    shisha: 1_200,
+    gaming: 1_500,
+    router: 1_800,
+    vip_snack: 2_000,
+  };
   const hypeState = hypeBoostByPlayer.get(playerId);
   const rushHourActive = Boolean(hypeState && hypeState.endsAt > nowMs);
-  const rushMult = rushHourActive ? 1.5 : 1;
-  const vipOrderMult = synced.computed.isVipActive
-    ? 1 + VIP_BONUSES.orderRewardBonusPct / 100
-    : 1;
 
-  const rewardCoins = Math.max(
-    5_000,
-    Math.round((cfg.baseCoins * hqScale + incomeBonus) * comboMult * rushMult * vipOrderMult),
-  );
-  const rewardXp = 5 + combo * 2;
+  const rewardCoins = FLAT_ORDER_REWARDS[orderType] ?? 1_500;
+  const rewardXp = 5;
 
   // Award +1 gem on every 5th combo (combo 5 or 10), rate-limited to once per 30s to prevent farming
   let rewardGems = 0;
