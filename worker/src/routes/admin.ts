@@ -7,13 +7,19 @@
 // =============================================================================
 
 import type {
+  AdminActionResponse,
+  AdminAdjustPlayerRequest,
   AdminOrdersResponse,
+  AdminOverviewResponse,
+  AdminPlayerSummary,
   AdminReviewOrderRequest,
   AdminReviewOrderResponse,
+  GovernorateId,
   PaymentOrderStatus,
   TelegramWebhookResponse,
   TelegramWebhookUpdate,
 } from '@shared/types';
+import { BILL_INTERVAL_MS, STARTING_RESOURCES } from '@shared/gameConfig';
 import { Hono } from 'hono';
 import type { AppEnv } from '../env.js';
 import { constantTimeEqual } from '../lib/crypto.js';
@@ -279,6 +285,210 @@ adminRoutes.post('/telegram-webhook', async (c) => {
     ok: true,
     handled: true,
     action: `${decision}:${orderId}:${result.ok ? 'ok' : result.code ?? 'error'}`,
+  };
+  return c.json(response, 200);
+});
+
+// -----------------------------------------------------------------------------
+// GET /api/admin/overview (Real Players, Bots & Global Stats)
+// -----------------------------------------------------------------------------
+interface AdminPlayerRow {
+  id: string;
+  username: string;
+  email: string;
+  phone: string | null;
+  governorate: string;
+  coins: number;
+  gems: number;
+  hq_level: number;
+  trophies: number;
+  unpaid_bill_total: number | null;
+  is_bot: number;
+  is_admin: number;
+  last_collected_at: number;
+  created_at: number;
+  stations_count: number;
+}
+
+adminRoutes.get('/overview', requireAdmin, async (c) => {
+  const nowMs = Date.now();
+  const cutoff24h = nowMs - 24 * 60 * 60 * 1000;
+
+  const [playersRes, ordersStats] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT p.id, p.username, p.email, p.phone, p.governorate,
+              p.coins, p.gems, p.hq_level, p.trophies,
+              p.unpaid_bill_total, p.is_bot, p.is_admin,
+              p.last_collected_at, p.created_at,
+              (SELECT COUNT(*) FROM stations s WHERE s.player_id = p.id) AS stations_count
+       FROM players p
+       ORDER BY p.is_bot ASC, p.last_collected_at DESC
+       LIMIT 300`,
+    ).all<AdminPlayerRow>(),
+    c.env.DB.prepare(
+      `SELECT
+         SUM(CASE WHEN status IN ('submitted', 'pending_payment') THEN 1 ELSE 0 END) AS pending_count,
+         SUM(CASE WHEN status = 'approved' THEN amount_egp ELSE 0 END) AS approved_revenue
+       FROM payment_orders`,
+    ).first<{ pending_count: number | null; approved_revenue: number | null }>(),
+  ]);
+
+  const rows = playersRes.results ?? [];
+  const players: AdminPlayerSummary[] = rows.map((r) => ({
+    id: r.id,
+    username: r.username,
+    email: r.email,
+    phone: r.phone ?? null,
+    governorate: r.governorate as GovernorateId,
+    coins: Math.floor(r.coins),
+    gems: Math.floor(r.gems),
+    hqLevel: r.hq_level,
+    trophies: r.trophies,
+    stationsCount: Number(r.stations_count ?? 0),
+    unpaidBillTotal: Math.floor(r.unpaid_bill_total ?? 0),
+    isBot: r.is_bot === 1,
+    isAdmin: r.is_admin === 1,
+    lastCollectedAt: new Date(r.last_collected_at).toISOString(),
+    createdAt: new Date(r.created_at).toISOString(),
+  }));
+
+  const realPlayers = players.filter((p) => !p.isBot);
+  const bots = players.filter((p) => p.isBot);
+  const activeLast24hCount = rows.filter(
+    (r) => r.is_bot === 0 && r.last_collected_at >= cutoff24h,
+  ).length;
+  const totalRealCoins = realPlayers.reduce((sum, p) => sum + p.coins, 0);
+
+  const response: AdminOverviewResponse = {
+    ok: true,
+    stats: {
+      realPlayersCount: realPlayers.length,
+      botsCount: bots.length,
+      activeLast24hCount,
+      pendingOrdersCount: Number(ordersStats?.pending_count ?? 0),
+      approvedRevenueEgp: Number(ordersStats?.approved_revenue ?? 0),
+      totalRealCoins,
+    },
+    players,
+  };
+  return c.json(response, 200);
+});
+
+// -----------------------------------------------------------------------------
+// POST /api/admin/players/:id/adjust (Adjust Coins, Gems, or Clear Bill)
+// -----------------------------------------------------------------------------
+adminRoutes.post('/players/:id/adjust', requireAdmin, async (c) => {
+  const playerId = c.req.param('id').trim();
+  let body: AdminAdjustPlayerRequest;
+  try {
+    body = await c.req.json<AdminAdjustPlayerRequest>();
+  } catch {
+    return c.json(
+      { ok: false as const, error: 'Invalid JSON body', code: 'INVALID_JSON', messageAr: 'بيانات غير صالحة.' },
+      400,
+    );
+  }
+
+  const row = await c.env.DB.prepare(
+    'SELECT id, username, coins, gems FROM players WHERE id = ?',
+  )
+    .bind(playerId)
+    .first<{ id: string; username: string; coins: number; gems: number }>();
+
+  if (!row) {
+    return c.json(
+      { ok: false as const, error: 'Player not found', code: 'NOT_FOUND', messageAr: 'اللاعب غير موجود.' },
+      404,
+    );
+  }
+
+  let newCoins = Math.floor(row.coins);
+  let newGems = Math.floor(row.gems);
+  if (typeof body.coinsSet === 'number' && Number.isFinite(body.coinsSet)) {
+    newCoins = Math.max(0, Math.floor(body.coinsSet));
+  } else if (typeof body.coinsDelta === 'number' && Number.isFinite(body.coinsDelta)) {
+    newCoins = Math.max(0, newCoins + Math.floor(body.coinsDelta));
+  }
+
+  if (typeof body.gemsSet === 'number' && Number.isFinite(body.gemsSet)) {
+    newGems = Math.max(0, Math.floor(body.gemsSet));
+  } else if (typeof body.gemsDelta === 'number' && Number.isFinite(body.gemsDelta)) {
+    newGems = Math.max(0, newGems + Math.floor(body.gemsDelta));
+  }
+
+  const nowMs = Date.now();
+  if (body.clearBill) {
+    await c.env.DB.prepare(
+      `UPDATE players
+       SET coins = ?, gems = ?, unpaid_bill_total = 0, unpaid_bill_json = NULL,
+           next_bill_due_at = ?, updated_at = ?, state_version = state_version + 1
+       WHERE id = ?`,
+    )
+      .bind(newCoins, newGems, nowMs + BILL_INTERVAL_MS, nowMs, playerId)
+      .run();
+  } else {
+    await c.env.DB.prepare(
+      `UPDATE players
+       SET coins = ?, gems = ?, updated_at = ?, state_version = state_version + 1
+       WHERE id = ?`,
+    )
+      .bind(newCoins, newGems, nowMs, playerId)
+      .run();
+  }
+
+  const response: AdminActionResponse = {
+    ok: true,
+    messageAr: `تم تحديث حساب "${row.username}" بنجاح.`,
+  };
+  return c.json(response, 200);
+});
+
+// -----------------------------------------------------------------------------
+// DELETE /api/admin/players/:id (Delete Bot or Test Player)
+// -----------------------------------------------------------------------------
+adminRoutes.delete('/players/:id', requireAdmin, async (c) => {
+  const playerId = c.req.param('id').trim();
+  const row = await c.env.DB.prepare(
+    'SELECT id, username FROM players WHERE id = ?',
+  )
+    .bind(playerId)
+    .first<{ id: string; username: string }>();
+
+  if (!row) {
+    return c.json(
+      { ok: false as const, error: 'Player not found', code: 'NOT_FOUND', messageAr: 'الحساب غير موجود.' },
+      404,
+    );
+  }
+
+  await c.env.DB.prepare('DELETE FROM stations WHERE player_id = ?').bind(playerId).run();
+  await c.env.DB.prepare('DELETE FROM players WHERE id = ?').bind(playerId).run();
+
+  const response: AdminActionResponse = {
+    ok: true,
+    messageAr: `تم حذف "${row.username}" من السيرفر.`,
+  };
+  return c.json(response, 200);
+});
+
+// -----------------------------------------------------------------------------
+// POST /api/admin/reset-real-balances (Reset All Real Players to Starting Coins)
+// -----------------------------------------------------------------------------
+adminRoutes.post('/reset-real-balances', requireAdmin, async (c) => {
+  const nowMs = Date.now();
+  const res = await c.env.DB.prepare(
+    `UPDATE players
+     SET coins = ?, last_collected_at = ?, unpaid_bill_total = 0, unpaid_bill_json = NULL,
+         next_bill_due_at = ?, updated_at = ?, state_version = state_version + 1
+     WHERE is_bot = 0`,
+  )
+    .bind(STARTING_RESOURCES.coins, nowMs, nowMs + BILL_INTERVAL_MS, nowMs)
+    .run();
+
+  const changed = Number(res.meta?.changes ?? 0);
+  const response: AdminActionResponse = {
+    ok: true,
+    messageAr: `تم تصفير أرصدة ${changed} لاعب حقيقي إلى ${STARTING_RESOURCES.coins.toLocaleString('ar-EG')} جنيه.`,
   };
   return c.json(response, 200);
 });

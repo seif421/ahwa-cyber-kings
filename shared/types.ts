@@ -741,6 +741,52 @@ export interface AdminReviewOrderResponse {
   messageAr: string;
 }
 
+export interface AdminPlayerSummary {
+  id: string;
+  username: string;
+  email: string;
+  phone: string | null;
+  governorate: GovernorateId;
+  coins: number;
+  gems: number;
+  hqLevel: number;
+  trophies: number;
+  stationsCount: number;
+  unpaidBillTotal: number;
+  isBot: boolean;
+  isAdmin: boolean;
+  lastCollectedAt: string;
+  createdAt: string;
+}
+
+export interface AdminOverviewStats {
+  realPlayersCount: number;
+  botsCount: number;
+  activeLast24hCount: number;
+  pendingOrdersCount: number;
+  approvedRevenueEgp: number;
+  totalRealCoins: number;
+}
+
+export interface AdminOverviewResponse {
+  ok: true;
+  stats: AdminOverviewStats;
+  players: AdminPlayerSummary[];
+}
+
+export interface AdminAdjustPlayerRequest {
+  coinsSet?: number;
+  coinsDelta?: number;
+  gemsSet?: number;
+  gemsDelta?: number;
+  clearBill?: boolean;
+}
+
+export interface AdminActionResponse {
+  ok: true;
+  messageAr: string;
+}
+
 export interface TelegramCallbackQuery {
   id: string;
   from: {

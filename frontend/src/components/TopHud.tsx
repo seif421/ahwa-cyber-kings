@@ -8,6 +8,7 @@ import {
   Hammer,
   LogOut,
   Plus,
+  Receipt,
   Shield,
   Trophy,
   Volume2,
@@ -33,6 +34,8 @@ export const TopHud: React.FC = () => {
   const openModal = useGameStore((s) => s.openModal);
   const logout = useGameStore((s) => s.logout);
   const rushHourEndsAtMs = useGameStore((s) => s.rushHourEndsAtMs);
+  const unpaidBill = useGameStore((s) => s.unpaidBill);
+  const nextBillDueAt = useGameStore((s) => s.nextBillDueAt);
   const tickMs = useGameStore((s) => s.tickMs);
 
   const [muted, setMuted] = useState<boolean>(() => isMuted());
@@ -222,6 +225,42 @@ export const TopHud: React.FC = () => {
               <span className="tabular-nums">{formatCompactNumber(computed.esportsPower)}</span>
             </span>
           </div>
+
+          {/* Rent & Utility Bill Countdown */}
+          {unpaidBill ? (
+            <div
+              title="المعلم صبحي مستني الإيجار والفواتير — الشغل واقف!"
+              className="glass-panel flex items-center gap-1.5 rounded-2xl border border-rose-400/70 bg-rose-950/70 px-2.5 py-1.5 text-[11px] font-black text-rose-200 shadow-md animate-pulse"
+            >
+              <Receipt className="h-3.5 w-3.5 text-rose-400 shrink-0" />
+              <span>فاتورة {formatCompactNumber(unpaidBill.total)}</span>
+            </div>
+          ) : nextBillDueAt ? (
+            (() => {
+              const dueMs = new Date(nextBillDueAt).getTime();
+              const remSec = Math.max(0, Math.ceil((dueMs - tickMs) / 1000));
+              const mins = Math.floor(remSec / 60);
+              const secs = remSec % 60;
+              const isSoon = remSec <= 60;
+              return (
+                <div
+                  title="الوقت المتبقي على فاتورة الإيجار والكهرباء والمياه والغاز"
+                  className={`glass-panel flex items-center gap-1.5 rounded-2xl border px-2.5 py-1.5 text-[11px] font-extrabold shadow-md ${
+                    isSoon
+                      ? 'border-amber-400/70 text-amber-200'
+                      : 'border-slate-700/70 text-slate-300'
+                  }`}
+                >
+                  <Receipt
+                    className={`h-3.5 w-3.5 shrink-0 ${isSoon ? 'text-amber-400' : 'text-slate-400'}`}
+                  />
+                  <span className="tabular-nums">
+                    {mins}:{secs.toString().padStart(2, '0')}
+                  </span>
+                </div>
+              );
+            })()
+          ) : null}
         </div>
       </div>
     </header>

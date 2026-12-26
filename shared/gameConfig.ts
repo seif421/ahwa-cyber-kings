@@ -735,7 +735,7 @@ export const GEM_SHOP_ITEMS: Record<GemActionType, GemShopItemConfig> = {
     id: 'coin_vault',
     nameAr: 'خزنة كاش فورية',
     nameEn: 'Instant Cash Vault',
-    descriptionAr: 'خزنة كاش فورية: +120,000 جنيه × مستوى المقر مباشرة في رصيدك',
+    descriptionAr: 'خزنة كاش فورية: +35,000 جنيه × مستوى المقر مباشرة في رصيدك',
     icon: '💰',
     costGems: 20,
     badgeAr: 'كاش سريع',
@@ -746,7 +746,7 @@ export const GEM_SHOP_ITEM_LIST: GemShopItemConfig[] = Object.values(GEM_SHOP_IT
 
 export function getCoinVaultAmount(hqLevel: number): number {
   const clamped = Math.max(1, Math.min(5, Math.floor(hqLevel)));
-  return 120_000 * clamped;
+  return 35_000 * clamped;
 }
 
 // -----------------------------------------------------------------------------

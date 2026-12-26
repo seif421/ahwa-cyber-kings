@@ -1,5 +1,8 @@
 import type {
+  AdminActionResponse,
+  AdminAdjustPlayerRequest,
   AdminOrdersResponse,
+  AdminOverviewResponse,
   AdminReviewOrderRequest,
   AdminReviewOrderResponse,
   ApiErrorResponse,
@@ -393,6 +396,49 @@ export const apiClient = {
   },
 
   // ---- Owner Admin Panel ----
+  getAdminOverview(adminSecret: string): Promise<AdminOverviewResponse> {
+    return apiRequest<AdminOverviewResponse>('/api/admin/overview', {
+      method: 'GET',
+      auth: false,
+      adminSecret,
+    });
+  },
+
+  adjustAdminPlayer(
+    adminSecret: string,
+    playerId: string,
+    body: AdminAdjustPlayerRequest,
+  ): Promise<AdminActionResponse> {
+    return apiRequest<AdminActionResponse>(
+      `/api/admin/players/${encodeURIComponent(playerId)}/adjust`,
+      {
+        method: 'POST',
+        body,
+        auth: false,
+        adminSecret,
+      },
+    );
+  },
+
+  deleteAdminPlayer(adminSecret: string, playerId: string): Promise<AdminActionResponse> {
+    return apiRequest<AdminActionResponse>(
+      `/api/admin/players/${encodeURIComponent(playerId)}`,
+      {
+        method: 'DELETE',
+        auth: false,
+        adminSecret,
+      },
+    );
+  },
+
+  resetRealBalances(adminSecret: string): Promise<AdminActionResponse> {
+    return apiRequest<AdminActionResponse>('/api/admin/reset-real-balances', {
+      method: 'POST',
+      auth: false,
+      adminSecret,
+    });
+  },
+
   getAdminOrders(adminSecret: string, status?: string): Promise<AdminOrdersResponse> {
     const query = status && status !== 'all' ? `?status=${encodeURIComponent(status)}` : '';
     return apiRequest<AdminOrdersResponse>(`/api/admin/orders${query}`, {
