@@ -1,21 +1,77 @@
 import React from 'react';
-import { Clock, Sparkles, Tv, Wifi, Zap } from 'lucide-react';
+import { Clock, ShieldAlert, Sparkles, Tv, Wifi, Zap } from 'lucide-react';
 import { useGameStore } from '../store/useGameStore';
 import { formatDurationAr, getRemainingSec } from '../utils/format';
 
 export const LiveEventBanner: React.FC = () => {
   const activeEvent = useGameStore((s) => s.activeEvent);
+  const isCustomerFightActive = useGameStore((s) => s.isCustomerFightActive);
   const serverTimeOffsetMs = useGameStore((s) => s.serverTimeOffsetMs);
   useGameStore((s) => s.tickMs);
   const busyAction = useGameStore((s) => s.busyAction);
   const resolveActiveEvent = useGameStore((s) => s.resolveActiveEvent);
+  const breakCustomerFight = useGameStore((s) => s.breakCustomerFight);
   const placementMode = useGameStore((s) => s.placementMode);
   const moveMode = useGameStore((s) => s.moveMode);
 
-  if (!activeEvent || activeEvent.resolved || placementMode || moveMode) return null;
+  if (placementMode || moveMode) return null;
 
-  const remainingSec = getRemainingSec(activeEvent.endsAt, serverTimeOffsetMs);
-  if (remainingSec <= 0) return null;
+  const remainingSec =
+    activeEvent && !activeEvent.resolved
+      ? getRemainingSec(activeEvent.endsAt, serverTimeOffsetMs)
+      : 0;
+  const isServerFight =
+    Boolean(activeEvent && !activeEvent.resolved && activeEvent.type === 'customer_fight') &&
+    remainingSec > 0;
+  const showFightBanner = isCustomerFightActive || isServerFight;
+
+  if (showFightBanner) {
+    const isBreaking = busyAction === 'break-fight' || busyAction === 'event';
+    return (
+      <div className="pointer-events-none fixed inset-x-0 top-[116px] sm:top-[104px] z-30 px-3">
+        <div className="pointer-events-auto mx-auto flex max-w-xl flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 rounded-2xl border-2 border-rose-400/90 bg-gradient-to-l from-rose-950/95 via-red-900/92 to-amber-950/95 px-3.5 py-2.5 shadow-[0_0_28px_rgba(244,63,94,0.45)] ring-2 ring-amber-400/40 backdrop-blur-md animate-pop-in">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-300/70 bg-rose-500/30 text-amber-200 animate-pulse shadow-inner">
+              <ShieldAlert className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs sm:text-sm font-black text-amber-100 leading-snug">
+                  🥊 خناقة بين الزباين! الشغل واقف لحد ما تفضّها
+                </span>
+                {isServerFight && remainingSec > 0 ? (
+                  <span className="inline-flex items-center gap-0.5 rounded-md bg-black/45 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 tabular-nums shrink-0">
+                    <Clock className="h-2.5 w-2.5" />
+                    {formatDurationAr(remainingSec)}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center rounded-md bg-rose-500/35 border border-rose-300/50 px-1.5 py-0.5 text-[10px] font-black text-rose-100 animate-pulse shrink-0">
+                    الشغل واقف
+                  </span>
+                )}
+              </div>
+              <p className="truncate text-[11px] font-semibold text-amber-200/90 mt-0.5">
+                {isServerFight && activeEvent?.descriptionAr
+                  ? activeEvent.descriptionAr
+                  : 'اضغط فض الخناقة أو المس الزباين على الخريطة عشان الشغل يكمل فوراً!'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={isBreaking}
+            onClick={() => void breakCustomerFight('banner')}
+            className="clash-btn-gold w-full sm:w-auto shrink-0 rounded-xl px-3.5 py-2 text-xs font-black text-slate-950 shadow-lg transition active:scale-95 disabled:opacity-60 whitespace-nowrap"
+          >
+            {isBreaking ? 'جاري فض الخناقة...' : '🛑 فض الخناقة وكمل الشغل'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!activeEvent || activeEvent.resolved || remainingSec <= 0) return null;
 
   const isPowerCut = activeEvent.type === 'power_cut';
   const isMatchRush = activeEvent.type === 'match_rush';

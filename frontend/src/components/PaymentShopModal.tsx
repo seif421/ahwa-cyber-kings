@@ -561,7 +561,10 @@ export const PaymentShopModal: React.FC = () => {
                     <ul className="mt-1 space-y-0.5 text-[10px] font-bold text-slate-200">
                       <li>• ابني وطور محطتين في نفس الوقت للأبد!</li>
                       <li>• ضاعف سرعة توسّع قهوتك والسايبر</li>
-                      <li>• يشمل +100 جوهرة هدية فورية 💎</li>
+                      <li>
+                        • يشمل +{formatNumber(PAYMENT_SKUS.pack_builder2.rewards.gems)} جوهرة هدية
+                        فورية 💎
+                      </li>
                     </ul>
                   </div>
                 </div>
@@ -598,8 +601,8 @@ export const PaymentShopModal: React.FC = () => {
                           <h4 className="text-sm sm:text-base font-black text-white">
                             {sku.nameAr}
                           </h4>
-                          <span className="rounded-xl bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-0.5 text-xs font-black text-emerald-300 shrink-0">
-                            {sku.priceEgp} ج.م
+                          <span className="rounded-xl bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-0.5 text-xs font-black text-emerald-300 shrink-0 whitespace-nowrap tabular-nums">
+                            {formatNumber(sku.priceEgp)} ج.م
                           </span>
                         </div>
 
@@ -608,8 +611,8 @@ export const PaymentShopModal: React.FC = () => {
                         </p>
 
                         <div className="mt-2.5 flex flex-wrap gap-1.5 text-[10px] font-black">
-                          <span className="inline-flex items-center gap-0.5 rounded-lg bg-fuchsia-500/20 px-2 py-0.5 text-fuchsia-200">
-                            <Gem className="h-3 w-3" />+{sku.rewards.gems}
+                          <span className="inline-flex items-center gap-0.5 rounded-lg bg-fuchsia-500/20 px-2 py-0.5 text-fuchsia-200 tabular-nums">
+                            <Gem className="h-3 w-3" />+{formatNumber(sku.rewards.gems)}
                           </span>
                           {sku.rewards.extraBuilderPermanent && (
                             <span className="inline-flex items-center gap-0.5 rounded-lg bg-orange-500/20 px-2 py-0.5 text-orange-200">
@@ -686,11 +689,11 @@ export const PaymentShopModal: React.FC = () => {
                     busy || (selectedSkuId === 'pack_builder2' && player.builderSlots >= 2)
                   }
                   onClick={() => void handleCreateOrder()}
-                  className="w-full clash-btn-gold rounded-2xl py-3 text-sm sm:text-base font-black text-slate-950 disabled:opacity-50"
+                  className="w-full clash-btn-gold rounded-2xl py-3 text-sm sm:text-base font-black text-slate-950 disabled:opacity-50 tabular-nums"
                 >
                   {busy
                     ? 'جاري تجهيز بيانات التحويل...'
-                    : `متابعة الدفع — ${PAYMENT_SKUS[selectedSkuId].priceEgp} جنيه مصري`}
+                    : `متابعة الدفع — ${formatNumber(PAYMENT_SKUS[selectedSkuId].priceEgp)} جنيه مصري`}
                 </button>
               </div>
             )

@@ -12,7 +12,7 @@ import { STATIONS_CONFIG } from '@shared/gameConfig';
 import type { GameEventType, PlacedStation } from '@shared/types';
 import { getFootprintCenterScreen } from './isoMath';
 
-type ParticleKind = 'smoke' | 'steam' | 'coin' | 'spark' | 'confetti' | 'dust';
+type ParticleKind = 'smoke' | 'steam' | 'coin' | 'spark' | 'confetti' | 'dust' | 'star';
 
 interface PooledParticle {
   active: boolean;
@@ -43,11 +43,14 @@ interface FloatingLabel {
   lifetime: number;
 }
 
-const POOL_SIZE = 200;
+const POOL_SIZE = 260;
 const LABEL_POOL_SIZE = 24;
 
 const RGB_NEON_COLORS = [0x06b6d4, 0xa855f7, 0xec4899, 0x22d3ee, 0x3b82f6];
 const CONFETTI_COLORS = [0x22c55e, 0xfacc15, 0xffffff, 0x10b981, 0xf59e0b];
+const FIGHT_STAR_COLORS = [0xef4444, 0xf97316, 0xfacc15, 0xfef08a];
+const FIGHT_DUST_COLORS = [0xfef3c7, 0xfde68a, 0xd6d3d1, 0xfecaca];
+const CALM_PEACE_COLORS = [0x22c55e, 0x10b981, 0x38bdf8, 0xfacc15, 0xffffff];
 
 export class ParticleSystem {
   /** Ambient floor-level neon glow layer (rendered beneath stations/characters) */
@@ -180,6 +183,15 @@ export class ParticleSystem {
       g.poly([0, -r, r * 0.45, 0, 0, r, -r * 0.45, 0]).fill(col);
     } else if (kind === 'confetti') {
       g.roundRect(-r, -r * 0.5, r * 2, r, 1).fill(col);
+    } else if (kind === 'star') {
+      const pts: number[] = [];
+      const spikes = 5;
+      for (let s = 0; s < spikes * 2; s++) {
+        const rad = s % 2 === 0 ? r : r * 0.44;
+        const a = (Math.PI * s) / spikes - Math.PI * 0.5;
+        pts.push(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      g.poly(pts).fill(col).stroke({ width: 1.3, color: 0x7f1d1d, alpha: 0.9 });
     } else {
       g.circle(0, 0, r).fill({ color: col, alpha: 0.55 });
     }
@@ -388,6 +400,164 @@ export class ParticleSystem {
 
     const comboTag = combo > 1 ? ` 🔥x${combo}` : '';
     this.spawnFloatingText(x, y - 42, `🪙 +XP خدمة سريعة!${comboTag}`, 0xfde047);
+  }
+
+  /**
+   * Comical brawl cloud of swirling dust, anger sparks, and cartoon boxing stars
+   * spawned repeatedly around fighting customers on the café floor.
+   */
+  public spawnFightDustBurst(x: number, y: number, showImpactText = false): void {
+    // Swirling brawl dust puffs
+    for (let i = 0; i < 9; i++) {
+      const angle = (Math.PI * 2 * i) / 9 + (Math.random() - 0.5) * 0.45;
+      const speed = 28 + Math.random() * 48;
+      const col = FIGHT_DUST_COLORS[i % FIGHT_DUST_COLORS.length];
+      this.spawnParticle(
+        'dust',
+        x + (Math.random() - 0.5) * 26,
+        y + (Math.random() - 0.5) * 14,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed * 0.65 - 18,
+        0.52 + Math.random() * 0.28,
+        {
+          color: col,
+          radius: 7.5 + Math.random() * 3.5,
+          startScale: 0.55,
+          endScale: 1.75,
+          baseAlpha: 0.78,
+          swayAmp: 8,
+          spinSpeed: (Math.random() - 0.5) * 6,
+        },
+      );
+    }
+
+    // Comic red/gold boxing stars bursting outward
+    for (let i = 0; i < 6; i++) {
+      const angle = -Math.PI * 0.5 + (Math.random() - 0.5) * 2.4;
+      const speed = 62 + Math.random() * 82;
+      const col = FIGHT_STAR_COLORS[i % FIGHT_STAR_COLORS.length];
+      this.spawnParticle(
+        'star',
+        x + (Math.random() - 0.5) * 20,
+        y - 10 + (Math.random() - 0.5) * 10,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 22,
+        0.55 + Math.random() * 0.25,
+        {
+          color: col,
+          radius: 6.5 + Math.random() * 2.5,
+          gravity: 170,
+          startScale: 1.15,
+          endScale: 0.3,
+          baseAlpha: 1,
+          spinSpeed: (Math.random() < 0.5 ? -1 : 1) * (9 + Math.random() * 6),
+        },
+      );
+    }
+
+    // Sharp fiery anger sparks
+    for (let i = 0; i < 5; i++) {
+      const angle = (Math.PI * 2 * i) / 5 + Math.random() * 0.6;
+      const speed = 50 + Math.random() * 65;
+      this.spawnParticle(
+        'spark',
+        x + (Math.random() - 0.5) * 16,
+        y - 14,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 16,
+        0.38 + Math.random() * 0.22,
+        {
+          color: i % 2 === 0 ? 0xef4444 : 0xfde047,
+          radius: 6,
+          gravity: 80,
+          startScale: 1.1,
+          endScale: 0.2,
+          baseAlpha: 1,
+          spinSpeed: 11,
+        },
+      );
+    }
+
+    if (showImpactText) {
+      const impacts = ['💥 خناقة!', '🥊 طخ!', '💢 بوم!', '⚡ اهدوا يا جدعان!'];
+      const label = impacts[Math.floor(Math.random() * impacts.length)];
+      this.spawnFloatingText(x, y - 34, label, 0xfca5a5);
+    }
+  }
+
+  /**
+   * Celebratory calm/peace burst when the café boss breaks up a customer fight
+   * and normal café business immediately resumes.
+   */
+  public spawnFightCalmBurst(x: number, y: number): void {
+    // Cheerful emerald/gold/sky peace confetti fountain
+    for (let i = 0; i < 20; i++) {
+      const angle = -Math.PI * 0.5 + (Math.random() - 0.5) * 1.9;
+      const speed = 78 + Math.random() * 110;
+      const col = CALM_PEACE_COLORS[i % CALM_PEACE_COLORS.length];
+      this.spawnParticle(
+        'confetti',
+        x + (Math.random() - 0.5) * 28,
+        y - 8,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 36,
+        0.95 + Math.random() * 0.45,
+        {
+          color: col,
+          radius: 5.2,
+          gravity: 165,
+          startScale: 1.0,
+          endScale: 0.65,
+          baseAlpha: 1,
+          spinSpeed: (Math.random() - 0.5) * 11,
+        },
+      );
+    }
+
+    // Radiating emerald & golden peace sparkles
+    for (let i = 0; i < 12; i++) {
+      const angle = (Math.PI * 2 * i) / 12;
+      const speed = 52 + Math.random() * 58;
+      this.spawnParticle(
+        'spark',
+        x,
+        y - 16,
+        Math.cos(angle) * speed,
+        Math.sin(angle) * speed - 12,
+        0.65 + Math.random() * 0.25,
+        {
+          color: i % 2 === 0 ? 0x4ade80 : 0xfef08a,
+          radius: 6.5,
+          gravity: 40,
+          startScale: 1.15,
+          endScale: 0.25,
+          baseAlpha: 1,
+          spinSpeed: 7,
+        },
+      );
+    }
+
+    // Soft mint clearing puffs
+    for (let i = 0; i < 6; i++) {
+      const angle = (Math.PI * 2 * i) / 6;
+      this.spawnParticle(
+        'dust',
+        x + Math.cos(angle) * 16,
+        y + Math.sin(angle) * 8,
+        Math.cos(angle) * 30,
+        -22 - Math.random() * 14,
+        0.7,
+        {
+          color: 0xa7f3d0,
+          radius: 7,
+          startScale: 0.6,
+          endScale: 1.6,
+          baseAlpha: 0.65,
+        },
+      );
+    }
+
+    this.spawnFloatingText(x, y - 36, '🤝 اتفضّت الخناقة! الشغل رجع!', 0x4ade80);
   }
 
   /**

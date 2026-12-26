@@ -3,6 +3,7 @@
 // =============================================================================
 
 import {
+  LIVE_EVENT_CONFIGS,
   computeEmpireStats,
   computePendingCoins,
 } from '@shared/gameConfig';
@@ -141,12 +142,30 @@ export function mapEventRow(row: PlayerEventRow): ActiveGameEvent {
   };
 }
 
+export async function getActiveCustomerFight(
+  env: Env,
+  playerId: string,
+  nowMs: number = Date.now(),
+): Promise<PlayerEventRow | null> {
+  const row = await env.DB.prepare(
+    `SELECT * FROM player_events
+     WHERE player_id = ? AND type = 'customer_fight' AND resolved = 0 AND ends_at > ?
+     ORDER BY created_at DESC LIMIT 1`,
+  )
+    .bind(playerId, nowMs)
+    .first<PlayerEventRow>();
+
+  return row ?? null;
+}
+
 export interface SyncedPlayerContext {
   playerRow: PlayerRow;
   stationRows: StationRow[];
   stations: PlacedStation[];
   computed: ComputedEmpireStats;
   pendingCoins: number;
+  activeFight: PlayerEventRow | null;
+  businessPaused: boolean;
   nowMs: number;
 }
 
@@ -167,11 +186,12 @@ export async function loadAndAutoCompletePlayer(
 
   if (!playerRow) return null;
 
-  const stationsRes = await env.DB.prepare(
-    'SELECT * FROM stations WHERE player_id = ? ORDER BY created_at ASC',
-  )
-    .bind(playerId)
-    .all<StationRow>();
+  const [stationsRes, activeFight] = await Promise.all([
+    env.DB.prepare('SELECT * FROM stations WHERE player_id = ? ORDER BY created_at ASC')
+      .bind(playerId)
+      .all<StationRow>(),
+    getActiveCustomerFight(env, playerId, nowMs),
+  ]);
 
   const stationRows = stationsRes.results ?? [];
 
@@ -231,12 +251,15 @@ export async function loadAndAutoCompletePlayer(
     await env.DB.batch(statements);
   }
 
+  // When a customer fight is active, passive income accrual pauses at the fight's start time
+  const businessPaused = Boolean(activeFight);
+  const accrualCutoffMs = activeFight ? Math.min(nowMs, activeFight.starts_at) : nowMs;
   const pendingCoins = computePendingCoins(
     computed.coinsPerMin,
     computed.registerCap,
     new Date(playerRow.last_collected_at).toISOString(),
     computed.isVipActive,
-    nowMs,
+    accrualCutoffMs,
   );
 
   return {
@@ -245,6 +268,8 @@ export async function loadAndAutoCompletePlayer(
     stations: mappedStations,
     computed,
     pendingCoins,
+    activeFight,
+    businessPaused,
     nowMs,
   };
 }
@@ -297,7 +322,7 @@ export async function getOrSpawnActiveEvent(
     return null;
   }
 
-  // 3. Pick a themed Egyptian live event
+  // 3. Pick a themed Egyptian live event (including Customer Fight!)
   const candidates: Array<{
     type: GameEventType;
     titleAr: string;
@@ -307,31 +332,53 @@ export async function getOrSpawnActiveEvent(
   }> = [
     {
       type: 'power_cut',
-      titleAr: '⚡ النور قطع في الشارع!',
-      descriptionAr: 'اضغط بسرعة لتشغيل المولد وإنقاذ الأجهزة والزباين واحصل على مكافأة طوارئ!',
-      rewardCoins: Math.max(90, Math.round(computed.coinsPerMin * 2.2)),
+      titleAr: LIVE_EVENT_CONFIGS.power_cut.titleAr,
+      descriptionAr: LIVE_EVENT_CONFIGS.power_cut.descriptionAr,
+      rewardCoins: Math.max(
+        LIVE_EVENT_CONFIGS.power_cut.minRewardCoins,
+        Math.round(computed.coinsPerMin * LIVE_EVENT_CONFIGS.power_cut.incomeMultiplier),
+      ),
       rewardGems: computed.powerCutShieldPct >= 30 ? 1 : 0,
     },
     {
       type: 'match_rush',
-      titleAr: '⚽ ماتش القمة بدأ!',
-      descriptionAr: 'القهوة اتملت زباين! اضغط لخدمة موجة الطلبات ومضاعفة الإيراد فوراً!',
-      rewardCoins: Math.max(120, Math.round(computed.coinsPerMin * 2.8)),
+      titleAr: LIVE_EVENT_CONFIGS.match_rush.titleAr,
+      descriptionAr: LIVE_EVENT_CONFIGS.match_rush.descriptionAr,
+      rewardCoins: Math.max(
+        LIVE_EVENT_CONFIGS.match_rush.minRewardCoins,
+        Math.round(computed.coinsPerMin * LIVE_EVENT_CONFIGS.match_rush.incomeMultiplier),
+      ),
       rewardGems: computed.hqLevel >= 2 ? 1 : 0,
     },
     {
       type: 'vip_visit',
-      titleAr: '🎥 زيارة ستريمر VIP!',
-      descriptionAr: 'ميدو ستريم فاتح لايف من السايبر بتاعك! استقبله بسرعة وخد بقشيش وجواهر!',
-      rewardCoins: Math.max(140, Math.round(computed.coinsPerMin * 2.5)),
-      rewardGems: 2,
+      titleAr: LIVE_EVENT_CONFIGS.vip_visit.titleAr,
+      descriptionAr: LIVE_EVENT_CONFIGS.vip_visit.descriptionAr,
+      rewardCoins: Math.max(
+        LIVE_EVENT_CONFIGS.vip_visit.minRewardCoins,
+        Math.round(computed.coinsPerMin * LIVE_EVENT_CONFIGS.vip_visit.incomeMultiplier),
+      ),
+      rewardGems: LIVE_EVENT_CONFIGS.vip_visit.baseRewardGems,
     },
     {
       type: 'internet_drop',
-      titleAr: '📡 البنج علي فجأة!',
-      descriptionAr: 'رستر راوتر الفايبر بسرعة قبل ما شلة الجيمنج تزعل وخد مكافأة الأداء!',
-      rewardCoins: Math.max(100, Math.round(computed.coinsPerMin * 2.0)),
-      rewardGems: 1,
+      titleAr: LIVE_EVENT_CONFIGS.internet_drop.titleAr,
+      descriptionAr: LIVE_EVENT_CONFIGS.internet_drop.descriptionAr,
+      rewardCoins: Math.max(
+        LIVE_EVENT_CONFIGS.internet_drop.minRewardCoins,
+        Math.round(computed.coinsPerMin * LIVE_EVENT_CONFIGS.internet_drop.incomeMultiplier),
+      ),
+      rewardGems: LIVE_EVENT_CONFIGS.internet_drop.baseRewardGems,
+    },
+    {
+      type: 'customer_fight',
+      titleAr: LIVE_EVENT_CONFIGS.customer_fight.titleAr,
+      descriptionAr: LIVE_EVENT_CONFIGS.customer_fight.descriptionAr,
+      rewardCoins: Math.max(
+        LIVE_EVENT_CONFIGS.customer_fight.minRewardCoins,
+        Math.round(computed.coinsPerMin * LIVE_EVENT_CONFIGS.customer_fight.incomeMultiplier),
+      ),
+      rewardGems: LIVE_EVENT_CONFIGS.customer_fight.baseRewardGems,
     },
   ];
 
@@ -381,6 +428,10 @@ export async function buildGameStatePayload(
   options: { allowSpawnEvent?: boolean } = {},
 ): Promise<GameStatePayload> {
   const activeEvent = await getOrSpawnActiveEvent(env, ctx, options.allowSpawnEvent ?? false);
+  const businessPaused = Boolean(
+    ctx.businessPaused ||
+      (activeEvent && !activeEvent.resolved && activeEvent.type === 'customer_fight'),
+  );
 
   return {
     player: mapPlayerRow(ctx.playerRow),
@@ -388,6 +439,7 @@ export async function buildGameStatePayload(
     computed: ctx.computed,
     pendingCoins: ctx.pendingCoins,
     activeEvent,
+    businessPaused,
     serverTime: new Date(ctx.nowMs).toISOString(),
   };
 }

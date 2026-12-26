@@ -57,6 +57,8 @@ interface TacticalCard<T extends string> {
   accentClass: string;
 }
 
+const PVP_CHOICE_TIMER_SEC = 15;
+
 const AHWA_CARDS: TacticalCard<AhwaTacticId>[] = [
   {
     id: 'mint_tea',
@@ -242,7 +244,7 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
     `أهلاً بكم في تحدي القهوة والسايبر! "${playerName}" ضد "${target.username}" — اختار تكتيك الجولة الأولى!`,
   );
   const [shakeKind, setShakeKind] = useState<'none' | 'hit' | 'crit'>('none');
-  const [pickTimer, setPickTimer] = useState<number>(8);
+  const [pickTimer, setPickTimer] = useState<number>(PVP_CHOICE_TIMER_SEC);
 
   // Round 1 & 2 clash reveal state
   const [r1PlayerCard, setR1PlayerCard] = useState<TacticalCard<AhwaTacticId> | null>(null);
@@ -383,7 +385,7 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
       ]);
 
       schedule(() => {
-        setPickTimer(8);
+        setPickTimer(PVP_CHOICE_TIMER_SEC);
         setPhase('round2_pick');
         setCommentary(
           `الجولة الثانية: بطولة السايبر! 🎮 اختار خطة فريقك ضد أجهزة ${target.username} الآن!`,
@@ -510,7 +512,7 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
         meterPosRef.current = 10;
         meterDirRef.current = 1;
         setMeterPos(10);
-        setPickTimer(7);
+        setPickTimer(PVP_CHOICE_TIMER_SEC);
         setPhase('round3_meter');
         setCommentary(
           '⚡ الشوط الحاسم: ماتش القمة! اضغط "أطلق الضربة القاضية" والمؤشر في المنطقة الذهبية!',
@@ -706,6 +708,8 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
   const bonusPct = Math.round(
     (raidResult?.tacticalBonusApplied ?? tacticalBonus) * 100,
   );
+  const timerPct = clamp((pickTimer / PVP_CHOICE_TIMER_SEC) * 100, 0, 100);
+  const isTimerUrgent = pickTimer <= 4;
 
   return (
     <div
@@ -893,11 +897,30 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
               </div>
             </div>
             {phase === 'round1_pick' && (
-              <span className="rounded-xl border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 text-xs font-black text-amber-200 tabular-nums">
-                {pickTimer}ث
+              <span
+                className={`rounded-xl border px-2.5 py-1 text-xs font-black tabular-nums whitespace-nowrap ${
+                  isTimerUrgent
+                    ? 'border-rose-400 bg-rose-500/30 text-rose-100 animate-pulse'
+                    : 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                }`}
+              >
+                {pickTimer}ث / {PVP_CHOICE_TIMER_SEC}ث
               </span>
             )}
           </div>
+
+          {phase === 'round1_pick' && (
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-950/80 border border-white/10">
+              <div
+                className={`h-full rounded-full transition-all duration-1000 ease-linear ${
+                  isTimerUrgent
+                    ? 'bg-gradient-to-l from-rose-500 to-amber-400'
+                    : 'bg-gradient-to-l from-amber-400 to-emerald-400'
+                }`}
+                style={{ width: `${timerPct}%` }}
+              />
+            </div>
+          )}
 
           {phase === 'round1_pick' ? (
             <>
@@ -994,11 +1017,30 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
               </div>
             </div>
             {phase === 'round2_pick' && (
-              <span className="rounded-xl border border-cyan-400/50 bg-cyan-500/20 px-2.5 py-1 text-xs font-black text-cyan-200 tabular-nums">
-                {pickTimer}ث
+              <span
+                className={`rounded-xl border px-2.5 py-1 text-xs font-black tabular-nums whitespace-nowrap ${
+                  isTimerUrgent
+                    ? 'border-rose-400 bg-rose-500/30 text-rose-100 animate-pulse'
+                    : 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
+                }`}
+              >
+                {pickTimer}ث / {PVP_CHOICE_TIMER_SEC}ث
               </span>
             )}
           </div>
+
+          {phase === 'round2_pick' && (
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-950/80 border border-white/10">
+              <div
+                className={`h-full rounded-full transition-all duration-1000 ease-linear ${
+                  isTimerUrgent
+                    ? 'bg-gradient-to-l from-rose-500 to-amber-400'
+                    : 'bg-gradient-to-l from-cyan-400 to-sky-400'
+                }`}
+                style={{ width: `${timerPct}%` }}
+              />
+            </div>
+          )}
 
           {phase === 'round2_pick' ? (
             <>
@@ -1113,11 +1155,30 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
               </div>
             </div>
             {phase === 'round3_meter' && (
-              <span className="rounded-xl border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 text-xs font-black text-rose-200 tabular-nums">
-                {pickTimer}ث
+              <span
+                className={`rounded-xl border px-2.5 py-1 text-xs font-black tabular-nums whitespace-nowrap ${
+                  isTimerUrgent
+                    ? 'border-rose-400 bg-rose-500/35 text-rose-100 animate-pulse'
+                    : 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                }`}
+              >
+                {pickTimer}ث / {PVP_CHOICE_TIMER_SEC}ث
               </span>
             )}
           </div>
+
+          {phase === 'round3_meter' && (
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-950/80 border border-white/10">
+              <div
+                className={`h-full rounded-full transition-all duration-1000 ease-linear ${
+                  isTimerUrgent
+                    ? 'bg-gradient-to-l from-rose-500 to-orange-400'
+                    : 'bg-gradient-to-l from-amber-400 to-rose-400'
+                }`}
+                style={{ width: `${timerPct}%` }}
+              />
+            </div>
+          )}
 
           {/* Precision Hype Track */}
           <div className="space-y-2 pt-1">

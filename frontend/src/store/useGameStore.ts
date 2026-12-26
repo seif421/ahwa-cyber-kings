@@ -69,6 +69,9 @@ interface GameStoreState {
   lastSyncedAtMs: number;
   serverTimeOffsetMs: number;
   activeEvent: ActiveGameEvent | null;
+  localFightActive: boolean;
+  isCustomerFightActive: boolean;
+  businessPaused: boolean;
   tickMs: number;
 
   // Active Interactive Gameplay (Customer Orders + Rush Hour)
@@ -107,6 +110,8 @@ interface GameStoreState {
     opts?: { useGems?: boolean; useInstantToken?: boolean },
   ) => Promise<void>;
   resolveActiveEvent: (action?: ResolveEventAction) => Promise<void>;
+  triggerLocalFight: () => void;
+  breakCustomerFight: (source?: 'banner' | 'map') => Promise<void>;
   serveCustomerOrder: (
     orderType: CustomerOrderType,
     comboOverride?: number,
@@ -150,6 +155,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   lastSyncedAtMs: Date.now(),
   serverTimeOffsetMs: 0,
   activeEvent: null,
+  localFightActive: false,
+  isCustomerFightActive: false,
+  businessPaused: false,
   tickMs: Date.now(),
 
   orderCombo: 0,
@@ -194,11 +202,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
     const activeEvent =
       state.activeEvent && !state.activeEvent.resolved ? state.activeEvent : null;
+    const serverFightActive = Boolean(
+      state.businessPaused || (activeEvent && activeEvent.type === 'customer_fight'),
+    );
 
     set((prev) => {
       const stillHasSelected =
         prev.selectedStationId &&
         state.stations.some((s) => s.id === prev.selectedStationId);
+      const fightActive = prev.localFightActive || serverFightActive;
       return {
         player: state.player,
         stations: state.stations,
@@ -208,6 +220,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         lastSyncedAtMs: nowMs,
         serverTimeOffsetMs: offsetMs,
         activeEvent,
+        isCustomerFightActive: fightActive,
+        businessPaused: fightActive,
         tickMs: nowMs,
         selectedStationId: stillHasSelected ? prev.selectedStationId : null,
       };
@@ -225,6 +239,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       serverPendingCoins: 0,
       pendingCoins: 0,
       activeEvent: null,
+      localFightActive: false,
+      isCustomerFightActive: false,
+      businessPaused: false,
       orderCombo: 0,
       ordersServedSession: 0,
       lastOrderServedAtMs: 0,
@@ -273,15 +290,6 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (!state.player || !state.computed) return;
 
     const nowMs = Date.now();
-    const elapsedMin = Math.max(0, (nowMs - state.lastSyncedAtMs) / 60_000);
-    const vipMult = state.computed.isVipActive
-      ? 1 + VIP_BONUSES.offlineCashBonusPct / 100
-      : 1;
-    const liveAccrued = Math.floor(elapsedMin * state.computed.coinsPerMin * vipMult);
-    const nextPending = Math.min(
-      state.computed.registerCap,
-      state.serverPendingCoins + liveAccrued,
-    );
 
     // Clear expired live event locally until next sync
     let nextActiveEvent = state.activeEvent;
@@ -290,6 +298,25 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       if (Number.isFinite(endsMs) && endsMs <= nowMs + state.serverTimeOffsetMs) {
         nextActiveEvent = null;
       }
+    }
+
+    const serverFightActive = Boolean(
+      nextActiveEvent && !nextActiveEvent.resolved && nextActiveEvent.type === 'customer_fight',
+    );
+    const nextFightActive = state.localFightActive || serverFightActive;
+
+    // Pause live pending coin accrual while a customer fight is active
+    let nextPending = state.pendingCoins;
+    if (!nextFightActive) {
+      const elapsedMin = Math.max(0, (nowMs - state.lastSyncedAtMs) / 60_000);
+      const vipMult = state.computed.isVipActive
+        ? 1 + VIP_BONUSES.offlineCashBonusPct / 100
+        : 1;
+      const liveAccrued = Math.floor(elapsedMin * state.computed.coinsPerMin * vipMult);
+      nextPending = Math.min(
+        state.computed.registerCap,
+        state.serverPendingCoins + liveAccrued,
+      );
     }
 
     const nextCombo =
@@ -308,6 +335,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set({
       pendingCoins: nextPending,
       activeEvent: nextActiveEvent,
+      isCustomerFightActive: nextFightActive,
+      businessPaused: nextFightActive,
       orderCombo: nextCombo,
       rushHourEndsAtMs: nextRushEnds,
       rushHourCooldownEndsAtMs: nextRushCooldown,
@@ -330,8 +359,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   async collectCoins() {
-    const { busyAction, pendingCoins } = get();
+    const { busyAction, pendingCoins, isCustomerFightActive } = get();
     if (busyAction === 'collect') return;
+    if (isCustomerFightActive) {
+      get().pushToast('🥊 فض الخناقة الأول عشان الشغل يكمل وتقدر تحصّل الفلوس!', 'error');
+      return;
+    }
     if (pendingCoins <= 0) {
       get().pushToast('الدرج لسه فاضي، استنى شوية والزباين هتحاسب!', 'info');
       return;
@@ -508,6 +541,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const { activeEvent, busyAction } = get();
     if (!activeEvent || busyAction === 'event') return;
 
+    if (activeEvent.type === 'customer_fight') {
+      await get().breakCustomerFight('banner');
+      return;
+    }
+
     const resolvedAction: ResolveEventAction =
       action ??
       (activeEvent.type === 'power_cut'
@@ -524,7 +562,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       });
       get().applyGameState(res.state);
       const rewardParts: string[] = [];
-      if (res.rewardCoins > 0) rewardParts.push(`+${res.rewardCoins} جنيه`);
+      if (res.rewardCoins > 0) rewardParts.push(`+${res.rewardCoins.toLocaleString('en-US')} جنيه`);
       if (res.rewardGems > 0) rewardParts.push(`+${res.rewardGems} جوهرة`);
       const suffix = rewardParts.length > 0 ? ` (${rewardParts.join(' • ')})` : '';
       get().pushToast(`${res.messageAr || 'عاش يا معلم!'}${suffix}`, 'reward');
@@ -535,9 +573,75 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
   },
 
+  triggerLocalFight() {
+    const { localFightActive, isCustomerFightActive } = get();
+    if (localFightActive && isCustomerFightActive) return;
+    set({
+      localFightActive: true,
+      isCustomerFightActive: true,
+      businessPaused: true,
+    });
+    get().pushToast('🥊 خناقة بين الزباين! فض الخناقة عشان الشغل يكمل!', 'error');
+  },
+
+  async breakCustomerFight(source = 'banner') {
+    const { busyAction, activeEvent, isCustomerFightActive, localFightActive } = get();
+    if (busyAction === 'break-fight') return;
+
+    const serverFightEventId =
+      activeEvent && !activeEvent.resolved && activeEvent.type === 'customer_fight'
+        ? activeEvent.id
+        : undefined;
+
+    if (!isCustomerFightActive && !localFightActive && !serverFightEventId) return;
+
+    set({ busyAction: 'break-fight' });
+    try {
+      const res = await apiClient.breakFight({
+        eventId: serverFightEventId,
+        source,
+      });
+      set({
+        localFightActive: false,
+        isCustomerFightActive: false,
+        businessPaused: false,
+      });
+      get().applyGameState(res.state);
+      const rewardParts: string[] = [];
+      if (res.rewardCoins > 0) rewardParts.push(`+${res.rewardCoins.toLocaleString('en-US')} جنيه`);
+      if (res.rewardGems > 0) rewardParts.push(`+${res.rewardGems} 💎`);
+      const hasCoinsInMsg =
+        res.rewardCoins > 0 && res.messageAr.includes(res.rewardCoins.toLocaleString('en-US'));
+      const suffix =
+        !hasCoinsInMsg && rewardParts.length > 0 ? ` (${rewardParts.join(' • ')})` : '';
+      get().pushToast(
+        `${res.messageAr || '🤝 فضّيت الخناقة والشغل رجع تاني!'}${suffix}`,
+        'reward',
+      );
+    } catch (err) {
+      if (!serverFightEventId) {
+        // Local-only fight: always let business resume cleanly even on transient network errors
+        set({
+          localFightActive: false,
+          isCustomerFightActive: false,
+          businessPaused: false,
+        });
+        get().pushToast('🤝 فضّيت الخناقة والشغل رجع تاني!', 'success');
+      } else {
+        get().pushToast(extractErrorAr(err, 'تعذر فض الخناقة — حاول مرة تانية'), 'error');
+      }
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
   async serveCustomerOrder(orderType, comboOverride) {
     const state = get();
     if (state.isServingOrder) return null;
+    if (state.isCustomerFightActive) {
+      get().pushToast('🥊 الشغل واقف بسبب خناقة الزباين! فض الخناقة الأول!', 'error');
+      return null;
+    }
 
     const nowMs = Date.now();
     const isContinuingStreak =

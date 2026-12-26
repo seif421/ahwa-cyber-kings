@@ -49,33 +49,49 @@ export const BuildDrawer: React.FC = () => {
     const hasEnoughCoins = player.coins >= lvl1.costCoins;
     const canBuild = !isHqLocked && !isAtCap && hasEnoughCoins && hasFreeBuilder;
     const durationSec = getEffectiveUpgradeDurationSec(cfg.id, 1, computed.isVipActive);
+    const isTvStation = cfg.id === 'match_tv';
 
     return (
       <div
         key={cfg.id}
         className={`rounded-2xl border p-3 transition ${
-          tab === 'ahwa'
-            ? 'border-amber-500/25 bg-gradient-to-l from-amber-950/35 to-slate-900/90'
-            : 'border-cyan-500/25 bg-gradient-to-l from-cyan-950/35 to-slate-900/90'
+          isTvStation
+            ? 'border-emerald-400/55 bg-gradient-to-l from-emerald-950/35 via-amber-950/30 to-slate-900/95 ring-1 ring-emerald-400/25 shadow-md shadow-emerald-500/10'
+            : tab === 'ahwa'
+              ? 'border-amber-500/25 bg-gradient-to-l from-amber-950/35 to-slate-900/90'
+              : 'border-cyan-500/25 bg-gradient-to-l from-cyan-950/35 to-slate-900/90'
         } ${isHqLocked ? 'opacity-70' : ''}`}
       >
         <div className="flex items-start gap-3">
           <SpriteImage
             spriteKey={cfg.spriteKey}
             alt={cfg.nameAr}
-            className="h-16 w-16 rounded-2xl bg-slate-950/80 border border-white/10 p-1.5"
+            className={`h-16 w-16 rounded-2xl bg-slate-950/80 border p-1.5 ${
+              isTvStation ? 'border-emerald-400/45' : 'border-white/10'
+            }`}
           />
 
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="text-sm sm:text-base font-black text-white truncate">{cfg.nameAr}</h4>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h4 className="text-sm sm:text-base font-black text-white truncate">
+                  {cfg.nameAr}
+                </h4>
+                {isTvStation && (
+                  <span className="inline-flex items-center gap-0.5 rounded-lg border border-emerald-400/55 bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-black text-emerald-200 shrink-0 whitespace-nowrap">
+                    📺 TV
+                  </span>
+                )}
+              </div>
               <span
-                className={`rounded-lg px-2 py-0.5 text-[11px] font-extrabold shrink-0 ${
+                className={`rounded-lg px-2 py-0.5 text-[11px] font-extrabold shrink-0 tabular-nums ${
                   isAtCap
                     ? 'bg-slate-800 text-slate-400'
-                    : tab === 'ahwa'
-                      ? 'bg-amber-500/20 text-amber-300'
-                      : 'bg-cyan-500/20 text-cyan-300'
+                    : isTvStation
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : tab === 'ahwa'
+                        ? 'bg-amber-500/20 text-amber-300'
+                        : 'bg-cyan-500/20 text-cyan-300'
                 }`}
               >
                 {placedCount}/{maxAllowed}
@@ -86,29 +102,30 @@ export const BuildDrawer: React.FC = () => {
 
             {/* Stats Row */}
             <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
-              <span className="inline-flex items-center gap-1 rounded-lg bg-slate-950/80 border border-white/10 px-2 py-0.5 text-amber-300">
-                <Coins className="h-3 w-3" />+{lvl1.coinsPerMin}/د
+              <span className="inline-flex items-center gap-1 rounded-lg bg-slate-950/80 border border-white/10 px-2 py-0.5 text-amber-300 whitespace-nowrap tabular-nums">
+                <Coins className="h-3 w-3 shrink-0" />
+                <span>+{formatNumber(lvl1.coinsPerMin)}/د</span>
               </span>
               {lvl1.vibeBonus > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-lg bg-slate-950/80 border border-white/10 px-2 py-0.5 text-orange-300">
-                  <Flame className="h-3 w-3" />+{lvl1.vibeBonus} مزاج
+                <span className="inline-flex items-center gap-1 rounded-lg bg-slate-950/80 border border-white/10 px-2 py-0.5 text-orange-300 whitespace-nowrap tabular-nums">
+                  <Flame className="h-3 w-3 shrink-0" />+{formatNumber(lvl1.vibeBonus)} مزاج
                 </span>
               )}
               {lvl1.esportsPower > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-lg bg-slate-950/80 border border-white/10 px-2 py-0.5 text-cyan-300">
-                  <Zap className="h-3 w-3" />+{lvl1.esportsPower} سايبر
+                <span className="inline-flex items-center gap-1 rounded-lg bg-slate-950/80 border border-white/10 px-2 py-0.5 text-cyan-300 whitespace-nowrap tabular-nums">
+                  <Zap className="h-3 w-3 shrink-0" />+{formatNumber(lvl1.esportsPower)} سايبر
                 </span>
               )}
-              <span className="inline-flex items-center gap-1 rounded-lg bg-slate-950/80 border border-white/10 px-2 py-0.5 text-emerald-300">
-                <Users className="h-3 w-3" />+{lvl1.customerCapBonus}
+              <span className="inline-flex items-center gap-1 rounded-lg bg-slate-950/80 border border-white/10 px-2 py-0.5 text-emerald-300 whitespace-nowrap tabular-nums">
+                <Users className="h-3 w-3 shrink-0" />+{lvl1.customerCapBonus}
               </span>
               {lvl1.powerCutShieldPct && (
-                <span className="inline-flex items-center gap-1 rounded-lg bg-slate-950/80 border border-white/10 px-2 py-0.5 text-sky-300">
-                  <ShieldCheck className="h-3 w-3" />حماية {lvl1.powerCutShieldPct}%
+                <span className="inline-flex items-center gap-1 rounded-lg bg-slate-950/80 border border-white/10 px-2 py-0.5 text-sky-300 whitespace-nowrap tabular-nums">
+                  <ShieldCheck className="h-3 w-3 shrink-0" />حماية {lvl1.powerCutShieldPct}%
                 </span>
               )}
-              <span className="inline-flex items-center gap-1 rounded-lg bg-slate-950/80 border border-white/10 px-2 py-0.5 text-slate-300">
-                <Clock className="h-3 w-3" />
+              <span className="inline-flex items-center gap-1 rounded-lg bg-slate-950/80 border border-white/10 px-2 py-0.5 text-slate-300 whitespace-nowrap tabular-nums">
+                <Clock className="h-3 w-3 shrink-0" />
                 {formatDurationAr(durationSec)}
               </span>
             </div>
@@ -116,21 +133,21 @@ export const BuildDrawer: React.FC = () => {
         </div>
 
         {/* Footer CTA */}
-        <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/10 pt-2.5">
-          <div className="text-xs font-extrabold">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
+          <div className="text-xs font-extrabold whitespace-nowrap">
             <span className="text-slate-400">المساحة: </span>
-            <span className="text-white">
+            <span dir="ltr" className="inline-block text-white tabular-nums">
               {cfg.footprint.w}×{cfg.footprint.h}
             </span>
           </div>
 
           {isHqLocked ? (
-            <div className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800/90 px-3 py-1.5 text-xs font-bold text-slate-300">
-              <Lock className="h-3.5 w-3.5 text-amber-400" />
+            <div className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800/90 px-3 py-1.5 text-xs font-bold text-slate-300 whitespace-nowrap">
+              <Lock className="h-3.5 w-3.5 text-amber-400 shrink-0" />
               <span>يفتح عند خزنة Lv.{cfg.unlockHqLevel}</span>
             </div>
           ) : isAtCap ? (
-            <div className="rounded-xl bg-slate-800/90 px-3 py-1.5 text-xs font-bold text-slate-400">
+            <div className="rounded-xl bg-slate-800/90 px-3 py-1.5 text-xs font-bold text-slate-400 whitespace-nowrap">
               وصلت للحد الأقصى (طوّر الخزنة)
             </div>
           ) : (
@@ -138,14 +155,17 @@ export const BuildDrawer: React.FC = () => {
               type="button"
               disabled={!canBuild}
               onClick={() => startPlacement(cfg.id)}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black text-slate-950 transition disabled:opacity-45 disabled:grayscale ${
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-black text-slate-950 transition disabled:opacity-45 disabled:grayscale ${
                 tab === 'ahwa' ? 'clash-btn-gold' : 'clash-btn-cyan'
               }`}
             >
-              <Hammer className="h-3.5 w-3.5" />
+              <Hammer className="h-3.5 w-3.5 shrink-0" />
               <span>ابني الآن</span>
               <span>•</span>
-              <span>{formatNumber(lvl1.costCoins)} ج</span>
+              <span dir="ltr" className="tabular-nums">
+                {formatNumber(lvl1.costCoins)}
+              </span>
+              <span>ج</span>
             </button>
           )}
         </div>
@@ -164,14 +184,26 @@ export const BuildDrawer: React.FC = () => {
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
-          <div>
+          <div className="min-w-0">
             <h2 className="text-lg font-black text-white flex items-center gap-2">
-              <Hammer className="h-5 w-5 text-amber-400" />
+              <Hammer className="h-5 w-5 text-amber-400 shrink-0" />
               <span>سوق البناء والتوسيع</span>
             </h2>
-            <p className="text-[11px] font-semibold text-slate-400">
-              الصنايعية المتاحين: {computed.builderSlots - computed.activeBuildersUsed}/
-              {computed.builderSlots} • رصيدك: {formatNumber(player.coins)} جنيه
+            <p className="text-[11px] font-semibold text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+              <span>
+                الصنايعية المتاحين:{' '}
+                <span className="tabular-nums text-slate-200">
+                  {computed.builderSlots - computed.activeBuildersUsed}/{computed.builderSlots}
+                </span>
+              </span>
+              <span>•</span>
+              <span className="whitespace-nowrap">
+                رصيدك:{' '}
+                <span dir="ltr" className="inline-block font-bold text-amber-300 tabular-nums">
+                  {formatNumber(player.coins)}
+                </span>{' '}
+                جنيه
+              </span>
             </p>
           </div>
           <button

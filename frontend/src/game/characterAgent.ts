@@ -42,8 +42,16 @@ export interface ServedCustomerOrder {
   worldY: number;
 }
 
-type AgentBehavior = 'walking' | 'using_station' | 'idle';
-type BubbleTheme = 'default' | 'happy';
+export interface FightVisualAnchor {
+  midX: number;
+  midY: number;
+  radiusX: number;
+  radiusY: number;
+  brawling: boolean;
+}
+
+type AgentBehavior = 'walking' | 'using_station' | 'idle' | 'fighting_approach' | 'fighting';
+type BubbleTheme = 'default' | 'happy' | 'angry';
 
 interface AgentProfile {
   key: string;
@@ -120,6 +128,30 @@ const ORDER_EXPIRED_PHRASES = [
   'طولت علينا يا كابتن!',
   'فين الطلب يا بلية؟',
 ];
+
+const FIGHT_SHOUT_PHRASES = [
+  'بطّل غش في الدومينو!',
+  'ده الكرسي بتاعي يا كابتن!',
+  'النت فصل بسببك!',
+  'تعالى لي برّه!',
+  'الدراع بايظ بسببك يا عم!',
+  'شديت فيشة الراوتر ليه؟!',
+];
+
+const FIGHT_RECONCILE_PHRASES: [string, string] = [
+  'حقك عليّا يا معلم 🤝',
+  'صلّي على النبي، الشغل رجع!',
+];
+
+const FIGHT_SPECTATOR_PHRASES = [
+  'يا ساتر! فضّوها يا جدعان! 😱',
+  'الشغل واقف بسبب الخناقة! 🛑',
+  'صلّوا على النبي يا شباب!',
+  'حوش يا معلم حنفي! 😰',
+];
+
+const FIGHT_INTERVAL_MIN_SEC = 35;
+const FIGHT_INTERVAL_MAX_SEC = 55;
 
 const BUBBLE_DEFAULT_DURATION = 5.2; // ~5.2 seconds visibility
 const BUBBLE_FADE_IN_SEC = 0.28;
@@ -237,6 +269,13 @@ class CharacterAgent {
   private targetStationId: string | null = null;
   private facingLeft = false;
   private usingSprite = false;
+
+  // Customer Fight ("خناقة في القهوة") state
+  private fightSide: 'left' | 'right' | null = null;
+  private fightPhase = 0;
+  private fightTargetTile: GridPoint | null = null;
+  private bubbleHalfW = 54;
+  private bubbleHalfH = 20;
 
   constructor(profile: AgentProfile, startTile: GridPoint) {
     this.profile = profile;
@@ -359,20 +398,26 @@ class CharacterAgent {
     phrase: string,
     duration = BUBBLE_DEFAULT_DURATION,
     theme: BubbleTheme = 'default',
+    offsetX = 0,
   ): void {
-    // Don't cover an active order bubble with idle chatter
-    if (this.activeOrder) return;
+    // Don't cover an active order bubble with idle chatter (angry/happy fight bubbles override)
+    if (this.activeOrder && theme === 'default') return;
 
     this.bubbleText.text = phrase;
-    this.bubbleText.style.fill = theme === 'happy' ? 0x064e3b : 0x0f172a;
+    this.bubbleText.style.fill =
+      theme === 'angry' ? 0x991b1b : theme === 'happy' ? 0x064e3b : 0x0f172a;
 
     const padX = 14;
     const padY = 8;
     const w = Math.max(88, Math.min(246, this.bubbleText.width + padX * 2));
     const h = Math.max(34, this.bubbleText.height + padY * 2);
+    this.bubbleHalfW = w * 0.5;
+    this.bubbleHalfH = h * 0.5;
 
-    const fillColor = theme === 'happy' ? 0xecfdf5 : 0xfffdf5;
-    const borderColor = theme === 'happy' ? 0x10b981 : 0xd97706;
+    const fillColor =
+      theme === 'angry' ? 0xfff1f2 : theme === 'happy' ? 0xecfdf5 : 0xfffdf5;
+    const borderColor =
+      theme === 'angry' ? 0xef4444 : theme === 'happy' ? 0x10b981 : 0xd97706;
 
     this.bubbleBg.clear();
     // Subtle drop shadow
@@ -383,7 +428,7 @@ class CharacterAgent {
     this.bubbleBg
       .roundRect(-w / 2, -h / 2, w, h, 12)
       .fill({ color: fillColor, alpha: 0.98 })
-      .stroke({ width: 2.2, color: borderColor, alpha: 0.98 });
+      .stroke({ width: theme === 'angry' ? 2.6 : 2.2, color: borderColor, alpha: 0.98 });
     // Pointer tail
     this.bubbleBg
       .poly([-7, h / 2 - 1, 7, h / 2 - 1, 0, h / 2 + 8])
@@ -394,7 +439,7 @@ class CharacterAgent {
       .lineTo(7, h / 2)
       .stroke({ width: 2, color: borderColor, alpha: 0.95 });
 
-    this.bubbleContainer.position.set(0, -76 - h * 0.22);
+    this.bubbleContainer.position.set(offsetX, -76 - h * 0.22);
     this.bubbleContainer.visible = true;
     this.bubbleContainer.alpha = 0;
     this.bubbleContainer.scale.set(0.86);
@@ -402,6 +447,128 @@ class CharacterAgent {
     this.bubbleAge = 0;
     this.bubbleTimer = duration;
     this.bubbleCooldown = 6.5 + Math.random() * 8.5;
+  }
+
+  public isFighting(): boolean {
+    return this.behavior === 'fighting_approach' || this.behavior === 'fighting';
+  }
+
+  public isInActiveBrawl(): boolean {
+    return this.behavior === 'fighting';
+  }
+
+  public getWorldPos(): { x: number; y: number } {
+    return { x: this.root.position.x, y: this.root.position.y };
+  }
+
+  public clearOrderSilently(): void {
+    this.activeOrder = null;
+    this.orderContainer.visible = false;
+    this.orderRingGfx.clear();
+  }
+
+  public startFightApproach(
+    side: 'left' | 'right',
+    targetTile: GridPoint,
+    nav: NavigationGrid,
+    initialShout?: string,
+  ): void {
+    this.clearOrderSilently();
+    this.fightSide = side;
+    this.fightTargetTile = targetTile;
+    this.fightPhase = side === 'left' ? 0 : Math.PI * 0.65;
+    this.targetStationId = null;
+
+    const newPath = findPath(nav, this.gx, this.gy, targetTile.gx, targetTile.gy);
+    this.path = newPath;
+    this.pathIdx = 0;
+
+    if (newPath.length === 0 && Math.hypot(targetTile.gx - this.gx, targetTile.gy - this.gy) < 0.35) {
+      this.enterFightBrawl();
+    } else {
+      this.behavior = 'fighting_approach';
+    }
+
+    if (initialShout) {
+      this.showBubble(initialShout, 3.4, 'angry', side === 'left' ? -24 : 24);
+    }
+  }
+
+  public enterFightBrawl(): void {
+    if (this.fightTargetTile) {
+      const dist = Math.hypot(this.fightTargetTile.gx - this.gx, this.fightTargetTile.gy - this.gy);
+      if (dist <= 1.6) {
+        this.gx = this.fightTargetTile.gx;
+        this.gy = this.fightTargetTile.gy;
+      }
+    }
+    this.path = [];
+    this.pathIdx = 0;
+    this.behavior = 'fighting';
+    this.facingLeft = this.fightSide === 'right';
+    this.visualHolder.scale.x = this.facingLeft ? -1 : 1;
+    this.syncScreenPosition(0);
+  }
+
+  public calmDownFromFight(
+    nav: NavigationGrid,
+    stepAwayTarget: GridPoint | null,
+    reconcilePhrase: string,
+  ): void {
+    const prevSide = this.fightSide;
+    this.fightSide = null;
+    this.fightTargetTile = null;
+    this.fightPhase = 0;
+    this.orderRingGfx.clear();
+    this.visualHolder.position.set(0, 0);
+    this.visualHolder.rotation = 0;
+    this.visualHolder.scale.y = 1;
+
+    // Show celebratory ~5.2s Arabic reconciliation bubble!
+    this.showBubble(reconcilePhrase, 5.2, 'happy', prevSide === 'left' ? -16 : 16);
+
+    if (stepAwayTarget) {
+      const awayPath = findPath(nav, this.gx, this.gy, stepAwayTarget.gx, stepAwayTarget.gy);
+      if (awayPath.length > 0) {
+        this.path = awayPath;
+        this.pathIdx = 0;
+        this.targetStationId = null;
+        this.behavior = 'walking';
+        this.syncScreenPosition(0);
+        return;
+      }
+    }
+
+    this.path = [];
+    this.pathIdx = 0;
+    this.behavior = 'idle';
+    this.stateTimer = 1.6 + Math.random() * 1.4;
+    this.syncScreenPosition(0);
+  }
+
+  public hitTestFightBody(worldX: number, worldY: number): boolean {
+    if (!this.isFighting()) return false;
+    const cx = this.root.position.x;
+    const cy = this.root.position.y;
+
+    // Generous body hit-box around the fighting character
+    if (Math.abs(worldX - cx) <= 34 && worldY <= cy + 20 && worldY >= cy - 70) {
+      return true;
+    }
+
+    // Also allow tapping their angry speech bubble
+    if (this.bubbleContainer.visible && this.bubbleTimer > 0) {
+      const bx = cx + this.bubbleContainer.position.x;
+      const by = cy + this.bubbleContainer.position.y;
+      if (
+        Math.abs(worldX - bx) <= this.bubbleHalfW + 10 &&
+        Math.abs(worldY - by) <= this.bubbleHalfH + 10
+      ) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   public assignOrder(type: CustomerOrderType, duration = 14): void {
@@ -555,43 +722,64 @@ class CharacterAgent {
     activeEventType: GameEventType | null,
     canShowBubble: () => boolean,
     onOrderExpired: () => void,
+    businessPaused = false,
   ): void {
-    // 1. Update active tap-to-serve Customer Order bubble
-    if (this.activeOrder) {
-      this.activeOrder.remaining -= dt;
-      this.activeOrder.pulsePhase += dt * (this.activeOrder.remaining < 4 ? 9.5 : 5.2);
-      const pct = Math.max(0, this.activeOrder.remaining / this.activeOrder.duration);
-      const pulse = 0.5 + 0.5 * Math.sin(this.activeOrder.pulsePhase);
-      const meta = ORDER_META[this.activeOrder.type];
+    const fighting = this.isFighting();
 
-      if (this.activeOrder.remaining <= 0) {
-        this.activeOrder = null;
+    // 1. Update active tap-to-serve Customer Order bubble (paused & hidden during café fights!)
+    if (fighting) {
+      // Pulsing red danger ring under each fighting customer's feet
+      this.fightPhase += dt;
+      const pulse = 0.5 + 0.5 * Math.sin(this.fightPhase * 10);
+      this.orderRingGfx.clear();
+      const ringR = 18 + pulse * 5;
+      this.orderRingGfx
+        .ellipse(0, 2, ringR, ringR * 0.5)
+        .fill({ color: 0xef4444, alpha: 0.22 + pulse * 0.16 })
+        .stroke({ width: 2.5, color: 0xfca5a5, alpha: 0.92 });
+      this.orderContainer.visible = false;
+    } else if (this.activeOrder) {
+      if (businessPaused) {
+        // Freeze countdown & hide order card while business is paused by a customer fight
         this.orderContainer.visible = false;
         this.orderRingGfx.clear();
-        onOrderExpired();
-        const expiredLine =
-          ORDER_EXPIRED_PHRASES[Math.floor(Math.random() * ORDER_EXPIRED_PHRASES.length)];
-        this.showBubble(expiredLine, 4.2, 'default');
       } else {
-        const bob = Math.sin(this.activeOrder.pulsePhase) * 3.5;
-        this.orderContainer.position.set(0, -88 + bob);
-        const scalePop = 1 + pulse * (pct < 0.3 ? 0.065 : 0.03);
-        this.orderContainer.scale.set(scalePop);
-        this.drawOrderCard(
-          meta,
-          this.activeOrder.halfW * 2,
-          this.activeOrder.halfH * 2,
-          pct,
-          pulse,
-        );
+        this.orderContainer.visible = true;
+        this.activeOrder.remaining -= dt;
+        this.activeOrder.pulsePhase += dt * (this.activeOrder.remaining < 4 ? 9.5 : 5.2);
+        const pct = Math.max(0, this.activeOrder.remaining / this.activeOrder.duration);
+        const pulse = 0.5 + 0.5 * Math.sin(this.activeOrder.pulsePhase);
+        const meta = ORDER_META[this.activeOrder.type];
 
-        // Pulsing ground highlight ring under customer's feet
-        this.orderRingGfx.clear();
-        const ringR = 17 + pulse * 4;
-        this.orderRingGfx
-          .ellipse(0, 2, ringR, ringR * 0.5)
-          .fill({ color: meta.borderColor, alpha: 0.16 + pulse * 0.14 })
-          .stroke({ width: 2.2, color: pct < 0.3 ? 0xef4444 : meta.borderColor, alpha: 0.9 });
+        if (this.activeOrder.remaining <= 0) {
+          this.activeOrder = null;
+          this.orderContainer.visible = false;
+          this.orderRingGfx.clear();
+          onOrderExpired();
+          const expiredLine =
+            ORDER_EXPIRED_PHRASES[Math.floor(Math.random() * ORDER_EXPIRED_PHRASES.length)];
+          this.showBubble(expiredLine, 4.2, 'default');
+        } else {
+          const bob = Math.sin(this.activeOrder.pulsePhase) * 3.5;
+          this.orderContainer.position.set(0, -88 + bob);
+          const scalePop = 1 + pulse * (pct < 0.3 ? 0.065 : 0.03);
+          this.orderContainer.scale.set(scalePop);
+          this.drawOrderCard(
+            meta,
+            this.activeOrder.halfW * 2,
+            this.activeOrder.halfH * 2,
+            pct,
+            pulse,
+          );
+
+          // Pulsing ground highlight ring under customer's feet
+          this.orderRingGfx.clear();
+          const ringR = 17 + pulse * 4;
+          this.orderRingGfx
+            .ellipse(0, 2, ringR, ringR * 0.5)
+            .fill({ color: meta.borderColor, alpha: 0.16 + pulse * 0.14 })
+            .stroke({ width: 2.2, color: pct < 0.3 ? 0xef4444 : meta.borderColor, alpha: 0.9 });
+        }
       }
     } else {
       this.orderRingGfx.clear();
@@ -617,11 +805,11 @@ class CharacterAgent {
           this.bubbleContainer.scale.set(1);
         }
       }
-    } else if (!this.activeOrder) {
+    } else if (!fighting && (!this.activeOrder || businessPaused)) {
       this.bubbleCooldown -= dt;
       if (this.bubbleCooldown <= 0) {
         if (canShowBubble()) {
-          const phrase = this.pickCatchphrase(activeEventType);
+          const phrase = this.pickCatchphrase(activeEventType, businessPaused);
           this.showBubble(phrase, BUBBLE_DEFAULT_DURATION);
         } else {
           this.bubbleCooldown = 2 + Math.random() * 4;
@@ -630,7 +818,7 @@ class CharacterAgent {
     }
 
     // 3. If standing on a tile that became blocked by a newly placed station, step out gracefully
-    if (!isCellWalkable(nav, Math.round(this.gx), Math.round(this.gy))) {
+    if (!fighting && !isCellWalkable(nav, Math.round(this.gx), Math.round(this.gy))) {
       const safe = findNearestWalkable(nav, this.gx, this.gy, 6);
       if (safe) {
         this.gx = safe.gx;
@@ -641,19 +829,36 @@ class CharacterAgent {
       }
     }
 
-    // 4. Movement & station usage FSM
-    if (this.behavior === 'walking') {
+    // 4. Movement, fighting, & station usage FSM
+    if (this.behavior === 'fighting_approach') {
+      this.updateFightApproach(dt);
+    } else if (this.behavior === 'fighting') {
+      // Energetic comical brawl jitter, lunges, and cartoon tilt facing rival
+      this.facingLeft = this.fightSide === 'right';
+      this.visualHolder.scale.x = this.facingLeft ? -1 : 1;
+      const dir = this.fightSide === 'left' ? 1 : -1;
+      const lungeX = Math.sin(this.fightPhase * 15) * 6.5 * dir;
+      const jitterX = (Math.random() - 0.5) * 3.0;
+      const hopY = -Math.abs(Math.sin(this.fightPhase * 18)) * 6.8;
+      this.visualHolder.position.set(lungeX + jitterX, hopY);
+      this.visualHolder.rotation = Math.sin(this.fightPhase * 22) * 0.22 * dir;
+      this.visualHolder.scale.y = 0.94 + Math.abs(Math.sin(this.fightPhase * 18)) * 0.12;
+      this.syncScreenPosition(hopY, lungeX + jitterX);
+    } else if (this.behavior === 'walking') {
+      this.visualHolder.position.x = 0;
+      this.visualHolder.scale.y = 1;
       this.updateWalking(dt, nav, stations);
     } else if (this.behavior === 'using_station') {
       this.stateTimer -= dt;
       // Subtle idle breathing bob while using station
       this.walkPhase += dt * 3.2;
-      this.visualHolder.position.y = Math.sin(this.walkPhase) * 1.1;
+      this.visualHolder.position.set(0, Math.sin(this.walkPhase) * 1.1);
       this.visualHolder.rotation = 0;
+      this.visualHolder.scale.y = 1;
 
       if (this.stateTimer <= 0) {
-        // Customers occasionally pop a small golden tip particle when finishing a session!
-        if (this.profile.role === 'customer' && Math.random() < 0.42) {
+        // Customers pop a small golden tip particle when finishing a session (only when business isn't paused!)
+        if (!businessPaused && this.profile.role === 'customer' && Math.random() < 0.42) {
           const screen = gridToScreen(this.gx + 0.5, this.gy + 0.5);
           const tip = this.profile.isVip ? 25 : 10;
           particles.spawnCoinBurst(screen.x, screen.y - 34, tip, 4);
@@ -664,12 +869,75 @@ class CharacterAgent {
     } else {
       // Idle -> pick next destination
       this.stateTimer -= dt;
-      this.visualHolder.position.y = 0;
+      this.visualHolder.position.set(0, 0);
       this.visualHolder.rotation = 0;
+      this.visualHolder.scale.y = 1;
       if (this.stateTimer <= 0) {
         this.pickNextTask(nav, stations, activeEventType);
       }
     }
+  }
+
+  private updateFightApproach(dt: number): void {
+    const rushSpeed = this.profile.speed * 1.95;
+
+    if (this.pathIdx < this.path.length) {
+      const next = this.path[this.pathIdx];
+      const dx = next.gx - this.gx;
+      const dy = next.gy - this.gy;
+      const dist = Math.hypot(dx, dy);
+      const step = rushSpeed * dt;
+
+      const screenDx = dx - dy;
+      if (Math.abs(screenDx) > 0.01) {
+        this.facingLeft = screenDx < 0;
+        this.visualHolder.scale.x = this.facingLeft ? -1 : 1;
+      }
+
+      if (dist <= step) {
+        this.gx = next.gx;
+        this.gy = next.gy;
+        this.pathIdx += 1;
+      } else {
+        this.gx += (dx / dist) * step;
+        this.gy += (dy / dist) * step;
+      }
+    } else if (this.fightTargetTile) {
+      // Direct short hop fallback if A* couldn't route around a tight corner
+      const dx = this.fightTargetTile.gx - this.gx;
+      const dy = this.fightTargetTile.gy - this.gy;
+      const dist = Math.hypot(dx, dy);
+      const step = rushSpeed * dt;
+      if (dist <= step) {
+        this.gx = this.fightTargetTile.gx;
+        this.gy = this.fightTargetTile.gy;
+        this.enterFightBrawl();
+        return;
+      }
+      const screenDx = dx - dy;
+      if (Math.abs(screenDx) > 0.01) {
+        this.facingLeft = screenDx < 0;
+        this.visualHolder.scale.x = this.facingLeft ? -1 : 1;
+      }
+      this.gx += (dx / dist) * step;
+      this.gy += (dy / dist) * step;
+    } else {
+      this.enterFightBrawl();
+      return;
+    }
+
+    if (this.pathIdx >= this.path.length && this.fightTargetTile) {
+      if (Math.hypot(this.fightTargetTile.gx - this.gx, this.fightTargetTile.gy - this.gy) < 0.2) {
+        this.enterFightBrawl();
+        return;
+      }
+    }
+
+    // Fast angry sprint bounce
+    this.walkPhase += dt * 20;
+    const hop = -Math.abs(Math.sin(this.walkPhase)) * 5.2;
+    this.visualHolder.rotation = Math.sin(this.walkPhase) * 0.12;
+    this.syncScreenPosition(hop);
   }
 
   private updateWalking(dt: number, nav: NavigationGrid, stations: PlacedStation[]): void {
@@ -807,7 +1075,10 @@ class CharacterAgent {
     }
   }
 
-  private pickCatchphrase(activeEventType: GameEventType | null): string {
+  private pickCatchphrase(activeEventType: GameEventType | null, businessPaused = false): string {
+    if (businessPaused && Math.random() < 0.78) {
+      return FIGHT_SPECTATOR_PHRASES[Math.floor(Math.random() * FIGHT_SPECTATOR_PHRASES.length)];
+    }
     if (activeEventType === 'power_cut' && Math.random() < 0.65) {
       return this.profile.role === 'staff'
         ? 'ثواني وهنشغّل المولد يا رجالة! ⚡'
@@ -824,12 +1095,13 @@ class CharacterAgent {
     return pool[Math.floor(Math.random() * pool.length)] ?? 'أحلى قعدة!';
   }
 
-  private syncScreenPosition(hopOffsetY: number): void {
+  private syncScreenPosition(hopOffsetY: number, offsetX = 0): void {
     const pos = gridToScreen(this.gx + 0.5, this.gy + 0.5);
     this.root.position.set(pos.x, pos.y);
-    this.visualHolder.position.y = hopOffsetY;
-    // Slight zIndex boost when showing an interactive order bubble so it stays readable
-    this.root.zIndex = getIsoDepth(this.gx + 0.5, this.gy + 0.5) + (this.activeOrder ? 40 : 0);
+    this.visualHolder.position.set(offsetX, hopOffsetY);
+    // Boost zIndex for fighting customers and active order bubbles so they stay crisp & readable
+    const zBoost = this.isFighting() ? 60 : this.activeOrder ? 40 : 0;
+    this.root.zIndex = getIsoDepth(this.gx + 0.5, this.gy + 0.5) + zBoost;
   }
 
   public destroy(): void {
@@ -838,8 +1110,20 @@ class CharacterAgent {
 }
 
 // =============================================================================
-// CharacterManager — Synchronizes Staff, Dynamic Customers & Interactive Orders
+// CharacterManager — Synchronizes Staff, Dynamic Customers, Orders & Fights
 // =============================================================================
+
+interface ActiveCustomerFightState {
+  fighterAKey: string;
+  fighterBKey: string;
+  elapsed: number;
+  dustTimer: number;
+  dustBurstCount: number;
+  shoutTimer: number;
+  nextShouter: 'A' | 'B';
+  lastPhraseIdx: number;
+  brawlStarted: boolean;
+}
 
 export class CharacterManager {
   private agents = new Map<string, CharacterAgent>();
@@ -849,6 +1133,11 @@ export class CharacterManager {
   private orderSpawnTimer = 2.2;
   private comboStreak = 0;
   private timeSinceLastServe = 999;
+
+  // Customer Fight ("خناقة في القهوة! 🥊") state
+  private fightState: ActiveCustomerFightState | null = null;
+  private nextPeriodicFightTimer =
+    FIGHT_INTERVAL_MIN_SEC + Math.random() * (FIGHT_INTERVAL_MAX_SEC - FIGHT_INTERVAL_MIN_SEC);
 
   constructor(parentLayer: Container) {
     this.parentLayer = parentLayer;
@@ -919,8 +1208,14 @@ export class CharacterManager {
       addedCustomers += 1;
     }
 
-    // Remove agents no longer in desired roster
+    // Remove agents no longer in desired roster (never despawn active fighters!)
     for (const [key, agent] of this.agents.entries()) {
+      if (
+        this.fightState &&
+        (key === this.fightState.fighterAKey || key === this.fightState.fighterBKey)
+      ) {
+        continue;
+      }
       if (!desired.has(key)) {
         this.parentLayer.removeChild(agent.root);
         agent.destroy();
@@ -968,15 +1263,233 @@ export class CharacterManager {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Customer Fight ("خناقة في القهوة! 🥊") System
+  // ---------------------------------------------------------------------------
+
+  public isFightActive(): boolean {
+    return this.fightState !== null;
+  }
+
+  private findFightSpotPair(nav: NavigationGrid, anchorX: number, anchorY: number): [GridPoint, GridPoint] {
+    const { minX, maxX, minY, maxY } = nav.bounds;
+    const cx = Math.max(minX, Math.min(maxX, Math.round(anchorX)));
+    const cy = Math.max(minY, Math.min(maxY, Math.round(anchorY)));
+
+    // Preferred relative offsets:
+    // 1. (+1, -1): exact horizontal face-to-face on isometric screen (same Y, 72px apart)
+    // 2. (+1, 0) / (0, -1): tight diagonal face-off
+    const neighborOffsets: Array<{ dx: number; dy: number; priority: number }> = [
+      { dx: 1, dy: -1, priority: 0 },
+      { dx: 1, dy: 0, priority: 1 },
+      { dx: 0, dy: -1, priority: 1 },
+    ];
+
+    let bestPair: [GridPoint, GridPoint] | null = null;
+    let bestScore = Infinity;
+
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        if (!isCellWalkable(nav, x, y)) continue;
+        for (const off of neighborOffsets) {
+          const nx = x + off.dx;
+          const ny = y + off.dy;
+          if (nx < minX || nx > maxX || ny < minY || ny > maxY) continue;
+          if (!isCellWalkable(nav, nx, ny)) continue;
+
+          const score = Math.hypot(x - cx, y - cy) + off.priority * 2.5;
+          if (score < bestScore) {
+            bestScore = score;
+            const s1 = gridToScreen(x + 0.5, y + 0.5);
+            const s2 = gridToScreen(nx + 0.5, ny + 0.5);
+            bestPair =
+              s1.x <= s2.x
+                ? [
+                    { gx: x, gy: y },
+                    { gx: nx, gy: ny },
+                  ]
+                : [
+                    { gx: nx, gy: ny },
+                    { gx: x, gy: y },
+                  ];
+          }
+        }
+      }
+    }
+
+    if (bestPair) return bestPair;
+
+    const fallback =
+      findNearestWalkable(nav, cx, cy, 6) ??
+      pickRandomWalkableTile(nav) ?? { gx: cx, gy: cy };
+    return [fallback, fallback];
+  }
+
+  /**
+   * Immediately start a comical Egyptian café fight between 2 customers!
+   */
+  public startFight(nav: NavigationGrid, particles: ParticleSystem): boolean {
+    if (this.fightState) return true;
+
+    const customers = Array.from(this.agents.values()).filter(
+      (a) => a.profile.role === 'customer',
+    );
+    if (customers.length < 2) return false;
+
+    const first = customers[Math.floor(Math.random() * customers.length)];
+    // Prefer a second customer relatively close to the first so they rush together snappily
+    const others = customers
+      .filter((c) => c.profile.key !== first.profile.key)
+      .sort(
+        (a, b) =>
+          Math.hypot(a.gx - first.gx, a.gy - first.gy) -
+          Math.hypot(b.gx - first.gx, b.gy - first.gy),
+      );
+    const secondPool = others.slice(0, Math.min(3, others.length));
+    const second = secondPool[Math.floor(Math.random() * secondPool.length)];
+
+    const midGx = (first.gx + second.gx) * 0.5;
+    const midGy = (first.gy + second.gy) * 0.5;
+    const [spotLeft, spotRight] = this.findFightSpotPair(nav, midGx, midGy);
+
+    // Assign left/right by current screen X so characters don't cross awkwardly
+    const firstScreen = first.getWorldPos();
+    const secondScreen = second.getWorldPos();
+    const fighterA = firstScreen.x <= secondScreen.x ? first : second;
+    const fighterB = fighterA === first ? second : first;
+
+    const firstPhraseIdx = Math.floor(Math.random() * FIGHT_SHOUT_PHRASES.length);
+    const firstPhrase = FIGHT_SHOUT_PHRASES[firstPhraseIdx];
+
+    fighterA.startFightApproach('left', spotLeft, nav, firstPhrase);
+    fighterB.startFightApproach('right', spotRight, nav);
+
+    this.fightState = {
+      fighterAKey: fighterA.profile.key,
+      fighterBKey: fighterB.profile.key,
+      elapsed: 0,
+      dustTimer: 0.35,
+      dustBurstCount: 0,
+      shoutTimer: 1.35,
+      nextShouter: 'B',
+      lastPhraseIdx: firstPhraseIdx,
+      brawlStarted: fighterA.isInActiveBrawl() && fighterB.isInActiveBrawl(),
+    };
+
+    // Immediate opening dust + impact puff at the clash zone
+    const pA = fighterA.getWorldPos();
+    const pB = fighterB.getWorldPos();
+    particles.spawnFightDustBurst((pA.x + pB.x) * 0.5, (pA.y + pB.y) * 0.5 - 18, true);
+
+    return true;
+  }
+
+  /**
+   * Break up the active customer fight: calm burst VFX, step apart, ~5s Arabic
+   * reconciliation bubbles, and immediate resumption of customer orders!
+   */
+  public breakFight(nav: NavigationGrid, particles: ParticleSystem): boolean {
+    if (!this.fightState) return false;
+
+    const fighterA = this.agents.get(this.fightState.fighterAKey);
+    const fighterB = this.agents.get(this.fightState.fighterBKey);
+
+    if (fighterA && fighterB) {
+      const pA = fighterA.getWorldPos();
+      const pB = fighterB.getWorldPos();
+      const midX = (pA.x + pB.x) * 0.5;
+      const midY = (pA.y + pB.y) * 0.5;
+      particles.spawnFightCalmBurst(midX, midY - 22);
+
+      // Step apart to distinct walkable tiles on opposite sides
+      const awayA =
+        findNearestWalkable(nav, fighterA.gx - 2, fighterA.gy + 2, 4) ??
+        pickRandomWalkableTile(nav, fighterA.profile.preferredZone);
+      const awayB =
+        findNearestWalkable(nav, fighterB.gx + 2, fighterB.gy - 2, 4) ??
+        pickRandomWalkableTile(nav, fighterB.profile.preferredZone);
+
+      fighterA.calmDownFromFight(nav, awayA, FIGHT_RECONCILE_PHRASES[0]);
+      fighterB.calmDownFromFight(nav, awayB, FIGHT_RECONCILE_PHRASES[1]);
+    } else if (fighterA) {
+      const pA = fighterA.getWorldPos();
+      particles.spawnFightCalmBurst(pA.x, pA.y - 22);
+      fighterA.calmDownFromFight(nav, pickRandomWalkableTile(nav), FIGHT_RECONCILE_PHRASES[0]);
+    } else if (fighterB) {
+      const pB = fighterB.getWorldPos();
+      particles.spawnFightCalmBurst(pB.x, pB.y - 22);
+      fighterB.calmDownFromFight(nav, pickRandomWalkableTile(nav), FIGHT_RECONCILE_PHRASES[1]);
+    }
+
+    this.fightState = null;
+    // Schedule next periodic fight in 35–55 seconds
+    this.nextPeriodicFightTimer =
+      FIGHT_INTERVAL_MIN_SEC + Math.random() * (FIGHT_INTERVAL_MAX_SEC - FIGHT_INTERVAL_MIN_SEC);
+    // Resume customer orders immediately!
+    this.orderSpawnTimer = Math.min(this.orderSpawnTimer, 1.1);
+
+    return true;
+  }
+
+  /**
+   * World-space anchor & ground ellipse enclosing the active fighting pair
+   * for rendering the pulsing red danger ring and floating "🛑 فض الخناقة!" button.
+   */
+  public getFightVisualAnchor(): FightVisualAnchor | null {
+    if (!this.fightState) return null;
+    const fighterA = this.agents.get(this.fightState.fighterAKey);
+    const fighterB = this.agents.get(this.fightState.fighterBKey);
+    if (!fighterA || !fighterB) return null;
+
+    const pA = fighterA.getWorldPos();
+    const pB = fighterB.getWorldPos();
+    const midX = (pA.x + pB.x) * 0.5;
+    const midY = (pA.y + pB.y) * 0.5;
+    const spanX = Math.abs(pB.x - pA.x);
+    const radiusX = Math.max(46, Math.min(96, spanX * 0.55 + 26));
+    const radiusY = radiusX * 0.52;
+
+    return {
+      midX,
+      midY,
+      radiusX,
+      radiusY,
+      brawling: this.fightState.brawlStarted,
+    };
+  }
+
+  /**
+   * Hit-test either fighting customer (body, angry speech bubble, or brawl zone).
+   */
+  public hitTestFight(worldX: number, worldY: number): boolean {
+    if (!this.fightState) return false;
+    const fighterA = this.agents.get(this.fightState.fighterAKey);
+    const fighterB = this.agents.get(this.fightState.fighterBKey);
+
+    if (fighterA?.hitTestFightBody(worldX, worldY)) return true;
+    if (fighterB?.hitTestFightBody(worldX, worldY)) return true;
+
+    const anchor = this.getFightVisualAnchor();
+    if (anchor) {
+      const dx = (worldX - anchor.midX) / (anchor.radiusX + 12);
+      const dy = (worldY - (anchor.midY - 20)) / (anchor.radiusY + 34);
+      if (dx * dx + dy * dy <= 1) return true;
+    }
+
+    return false;
+  }
+
   /**
    * Attempt to serve a customer with an active Order Bubble at world coordinates (worldX, worldY).
-   * Checks customers front-to-back by isometric depth so taps feel accurate and responsive.
+   * Paused while a customer fight is active until the boss breaks up the fight!
    */
   public tryServeOrderAt(
     worldX: number,
     worldY: number,
     particles: ParticleSystem,
   ): ServedCustomerOrder | null {
+    if (this.fightState) return null;
+
     const candidates = Array.from(this.agents.values())
       .filter((a) => a.hasActiveOrder())
       .sort((a, b) => b.root.zIndex - a.root.zIndex);
@@ -1003,13 +1516,18 @@ export class CharacterManager {
     particles: ParticleSystem,
     activeEventType: GameEventType | null,
     rushModeActive = false,
+    onPeriodicFightStarted?: () => void,
   ): void {
-    this.timeSinceLastServe += dt;
-    if (this.timeSinceLastServe > COMBO_WINDOW_SEC) {
-      this.comboStreak = 0;
+    const fightActive = this.fightState !== null;
+
+    if (!fightActive) {
+      this.timeSinceLastServe += dt;
+      if (this.timeSinceLastServe > COMBO_WINDOW_SEC) {
+        this.comboStreak = 0;
+      }
     }
 
-    // 1. Periodically spawn interactive Customer Service Orders ("طلبات الزباين")
+    // 1. Gather active customers, orders, and speech bubbles
     const customers: CharacterAgent[] = [];
     let activeOrderCount = 0;
     let activeBubbles = 0;
@@ -1022,25 +1540,103 @@ export class CharacterManager {
       }
     }
 
-    const maxConcurrentOrders = rushModeActive ? 5 : 3;
-    this.orderSpawnTimer -= dt;
-    if (this.orderSpawnTimer <= 0) {
-      const eligible = customers.filter((c) => !c.hasActiveOrder());
-      if (activeOrderCount < maxConcurrentOrders && eligible.length > 0) {
-        const chosen = eligible[Math.floor(Math.random() * eligible.length)];
-        const orderType = chosen.pickOrderTypeForAgent();
-        const duration = rushModeActive ? 12.5 : 14.5;
-        chosen.assignOrder(orderType, duration);
-        activeOrderCount += 1;
+    // 2. Active Customer Fight choreography OR periodic fight countdown
+    if (this.fightState) {
+      const fighterA = this.agents.get(this.fightState.fighterAKey);
+      const fighterB = this.agents.get(this.fightState.fighterBKey);
+
+      if (!fighterA || !fighterB) {
+        this.fightState = null;
+      } else {
+        this.fightState.elapsed += dt;
+
+        if (
+          !this.fightState.brawlStarted &&
+          ((fighterA.isInActiveBrawl() && fighterB.isInActiveBrawl()) ||
+            this.fightState.elapsed >= 2.2)
+        ) {
+          fighterA.enterFightBrawl();
+          fighterB.enterFightBrawl();
+          this.fightState.brawlStarted = true;
+          const pA = fighterA.getWorldPos();
+          const pB = fighterB.getWorldPos();
+          particles.spawnFightDustBurst((pA.x + pB.x) * 0.5, (pA.y + pB.y) * 0.5 - 20, true);
+        }
+
+        // Periodic comic brawl dust + boxing stars while fighting
+        if (this.fightState.brawlStarted) {
+          this.fightState.dustTimer -= dt;
+          if (this.fightState.dustTimer <= 0) {
+            this.fightState.dustTimer = 0.48 + Math.random() * 0.16;
+            this.fightState.dustBurstCount += 1;
+            const pA = fighterA.getWorldPos();
+            const pB = fighterB.getWorldPos();
+            const showImpact = this.fightState.dustBurstCount % 3 === 0;
+            particles.spawnFightDustBurst(
+              (pA.x + pB.x) * 0.5,
+              (pA.y + pB.y) * 0.5 - 18,
+              showImpact,
+            );
+          }
+        }
+
+        // Alternate hilarious Egyptian Arabic fight shout bubbles between the 2 fighters
+        this.fightState.shoutTimer -= dt;
+        if (this.fightState.shoutTimer <= 0) {
+          let nextIdx = Math.floor(Math.random() * FIGHT_SHOUT_PHRASES.length);
+          if (nextIdx === this.fightState.lastPhraseIdx) {
+            nextIdx = (nextIdx + 1) % FIGHT_SHOUT_PHRASES.length;
+          }
+          this.fightState.lastPhraseIdx = nextIdx;
+          const phrase = FIGHT_SHOUT_PHRASES[nextIdx];
+
+          if (this.fightState.nextShouter === 'A') {
+            fighterA.showBubble(phrase, 3.2, 'angry', -24);
+            this.fightState.nextShouter = 'B';
+          } else {
+            fighterB.showBubble(phrase, 3.2, 'angry', 24);
+            this.fightState.nextShouter = 'A';
+          }
+          this.fightState.shoutTimer = 2.25;
+        }
       }
-      // Next spawn cadence: ~2.0-3.2s during Rush Hour, ~5.2-7.8s normally
-      this.orderSpawnTimer = rushModeActive
-        ? 1.9 + Math.random() * 1.3
-        : 5.2 + Math.random() * 2.6;
+    } else {
+      // Periodically spawn interactive Customer Service Orders ("طلبات الزباين")
+      const maxConcurrentOrders = rushModeActive ? 5 : 3;
+      this.orderSpawnTimer -= dt;
+      if (this.orderSpawnTimer <= 0) {
+        const eligible = customers.filter((c) => !c.hasActiveOrder() && !c.isFighting());
+        if (activeOrderCount < maxConcurrentOrders && eligible.length > 0) {
+          const chosen = eligible[Math.floor(Math.random() * eligible.length)];
+          const orderType = chosen.pickOrderTypeForAgent();
+          const duration = rushModeActive ? 12.5 : 14.5;
+          chosen.assignOrder(orderType, duration);
+          activeOrderCount += 1;
+        }
+        // Next spawn cadence: ~2.0-3.2s during Rush Hour, ~5.2-7.8s normally
+        this.orderSpawnTimer = rushModeActive
+          ? 1.9 + Math.random() * 1.3
+          : 5.2 + Math.random() * 2.6;
+      }
+
+      // Periodically start a comical Egyptian café fight every ~35–55 seconds
+      if (customers.length >= 2 && activeEventType !== 'power_cut') {
+        this.nextPeriodicFightTimer -= dt;
+        if (this.nextPeriodicFightTimer <= 0) {
+          const started = this.startFight(nav, particles);
+          if (started) {
+            onPeriodicFightStarted?.();
+          } else {
+            this.nextPeriodicFightTimer = 10;
+          }
+        }
+      }
     }
 
+    const isPausedNow = this.fightState !== null;
+
     const canShowBubble = () => {
-      if (activeBubbles >= 3) return false;
+      if (activeBubbles >= (isPausedNow ? 4 : 3)) return false;
       activeBubbles += 1;
       return true;
     };
@@ -1058,11 +1654,13 @@ export class CharacterManager {
         activeEventType,
         canShowBubble,
         onOrderExpired,
+        isPausedNow,
       );
     }
   }
 
   public destroy(): void {
+    this.fightState = null;
     for (const agent of this.agents.values()) {
       this.parentLayer.removeChild(agent.root);
       agent.destroy();

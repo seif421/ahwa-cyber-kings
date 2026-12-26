@@ -37,6 +37,7 @@ export const App: React.FC = () => {
   const placementMode = useGameStore((s) => s.placementMode);
   const moveMode = useGameStore((s) => s.moveMode);
   const activeEvent = useGameStore((s) => s.activeEvent);
+  const isCustomerFightActive = useGameStore((s) => s.isCustomerFightActive);
   const selectedStationId = useGameStore((s) => s.selectedStationId);
   const rushHourEndsAtMs = useGameStore((s) => s.rushHourEndsAtMs);
   const tickMs = useGameStore((s) => s.tickMs);
@@ -48,6 +49,8 @@ export const App: React.FC = () => {
   const confirmMoveTo = useGameStore((s) => s.confirmMoveTo);
   const collectCoins = useGameStore((s) => s.collectCoins);
   const resolveActiveEvent = useGameStore((s) => s.resolveActiveEvent);
+  const triggerLocalFight = useGameStore((s) => s.triggerLocalFight);
+  const breakCustomerFight = useGameStore((s) => s.breakCustomerFight);
   const serveCustomerOrder = useGameStore((s) => s.serveCustomerOrder);
   const setOnlineStatus = useGameStore((s) => s.setOnlineStatus);
   const logout = useGameStore((s) => s.logout);
@@ -204,6 +207,7 @@ export const App: React.FC = () => {
               activeEvent={canvasActiveEvent}
               selectedStationId={selectedStationId}
               rushModeActive={rushModeActive}
+              fightActive={isCustomerFightActive}
               onSelectStation={(st) => selectStation(st)}
               onPlaceAt={(gridX, gridY) => void confirmPlaceAt(gridX, gridY)}
               onMoveTo={(stationId, gridX, gridY) =>
@@ -211,6 +215,8 @@ export const App: React.FC = () => {
               }
               onCollectCoins={() => void collectCoins()}
               onResolveEvent={() => void resolveActiveEvent()}
+              onFightStarted={triggerLocalFight}
+              onBreakFight={() => void breakCustomerFight('map')}
               onServeCustomerOrder={handleServeCustomerOrder}
             />
           </div>

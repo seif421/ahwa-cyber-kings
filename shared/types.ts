@@ -256,7 +256,25 @@ export interface PlacedStation {
   createdAt: string;
 }
 
-export type GameEventType = 'power_cut' | 'match_rush' | 'vip_visit' | 'internet_drop';
+export type GameEventType =
+  | 'power_cut'
+  | 'match_rush'
+  | 'vip_visit'
+  | 'internet_drop'
+  | 'customer_fight';
+
+export type LiveEventType = GameEventType;
+
+export interface LiveEventConfig {
+  type: GameEventType;
+  titleAr: string;
+  descriptionAr: string;
+  ctaAr: string;
+  minRewardCoins: number;
+  incomeMultiplier: number;
+  baseRewardGems: number;
+  pausesBusiness?: boolean;
+}
 
 export interface ActiveGameEvent {
   id: string;
@@ -297,6 +315,8 @@ export interface GameStatePayload {
   /** Uncollected coins accumulated in the register since lastCollectedAt (capped at registerCap) */
   pendingCoins: number;
   activeEvent: ActiveGameEvent | null;
+  /** True when an active unresolved customer_fight event pauses café income & orders */
+  businessPaused?: boolean;
   serverTime: string;
 }
 
@@ -431,7 +451,12 @@ export interface MoveStationResponse {
   state: GameStatePayload;
 }
 
-export type ResolveEventAction = 'tap_boost' | 'use_generator' | 'serve_rush' | 'claim';
+export type ResolveEventAction =
+  | 'tap_boost'
+  | 'use_generator'
+  | 'serve_rush'
+  | 'claim'
+  | 'break_fight';
 
 export interface ResolveEventRequest {
   eventId: string;
@@ -442,6 +467,21 @@ export interface ResolveEventResponse {
   ok: true;
   rewardCoins: number;
   rewardGems: number;
+  messageAr: string;
+  state: GameStatePayload;
+}
+
+export interface BreakFightRequest {
+  eventId?: string;
+  source?: 'banner' | 'map';
+}
+
+export interface BreakFightResponse {
+  ok: true;
+  resolvedEventId: string | null;
+  rewardCoins: number;
+  rewardGems: number;
+  rewardXp: number;
   messageAr: string;
   state: GameStatePayload;
 }

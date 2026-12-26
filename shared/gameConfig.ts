@@ -7,11 +7,13 @@ import type {
   CharacterConfig,
   CharacterId,
   ComputedEmpireStats,
+  GameEventType,
   GemActionType,
   GemShopItemConfig,
   GovernorateConfig,
   GovernorateId,
   GridBounds,
+  LiveEventConfig,
   PaymentSkuConfig,
   PlacedStation,
   SkuId,
@@ -37,7 +39,7 @@ export const GRID_SIZE = 24;
 export const AHWA_ZONE_MAX_X = 11; // x: 0..11 is Ahwa Zone, x: 12..23 is Cyber Zone
 
 export const STARTING_RESOURCES = {
-  coins: 650,
+  coins: 160_000,
   gems: 20,
   trophies: 100,
   builderSlots: 1,
@@ -57,8 +59,8 @@ export const PVP_CONFIG = {
   winTrophiesBase: 24,
   lossTrophiesBase: -12,
   shieldDurationAfterLossSec: 3600,
-  minLootCoins: 120,
-  maxLootCoins: 4500,
+  minLootCoins: 35_000,
+  maxLootCoins: 750_000,
 } as const;
 
 export const OTP_CONFIG = {
@@ -214,55 +216,55 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
         level: 1,
         costCoins: 0,
         upgradeDurationSec: 0,
-        coinsPerMin: 20,
+        coinsPerMin: 8_000,
         vibeBonus: 15,
         esportsPower: 10,
         customerCapBonus: 6,
-        registerCapBonus: 1500,
+        registerCapBonus: 350_000,
         unlockedGridSpan: 16,
       },
       {
         level: 2,
-        costCoins: 750,
+        costCoins: 200_000,
         upgradeDurationSec: 180,
-        coinsPerMin: 40,
+        coinsPerMin: 16_000,
         vibeBonus: 35,
         esportsPower: 25,
         customerCapBonus: 10,
-        registerCapBonus: 4000,
+        registerCapBonus: 900_000,
         unlockedGridSpan: 18,
       },
       {
         level: 3,
-        costCoins: 2400,
+        costCoins: 550_000,
         upgradeDurationSec: 600,
-        coinsPerMin: 75,
+        coinsPerMin: 30_000,
         vibeBonus: 70,
         esportsPower: 55,
         customerCapBonus: 15,
-        registerCapBonus: 10000,
+        registerCapBonus: 2_200_000,
         unlockedGridSpan: 20,
       },
       {
         level: 4,
-        costCoins: 6500,
+        costCoins: 1_400_000,
         upgradeDurationSec: 1800,
-        coinsPerMin: 140,
+        coinsPerMin: 55_000,
         vibeBonus: 130,
         esportsPower: 110,
         customerCapBonus: 22,
-        registerCapBonus: 24000,
+        registerCapBonus: 5_000_000,
         unlockedGridSpan: 22,
       },
       {
         level: 5,
-        costCoins: 16000,
+        costCoins: 3_500_000,
         upgradeDurationSec: 4500,
-        coinsPerMin: 260,
+        coinsPerMin: 100_000,
         vibeBonus: 230,
         esportsPower: 200,
         customerCapBonus: 32,
-        registerCapBonus: 60000,
+        registerCapBonus: 12_000_000,
         unlockedGridSpan: 24,
       },
     ],
@@ -280,11 +282,11 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     maxCountByHqLevel: [2, 2, 3, 3, 4],
     spriteKey: 'tea_bar',
     levels: [
-      { level: 1, costCoins: 180, upgradeDurationSec: 15, coinsPerMin: 28, vibeBonus: 18, esportsPower: 0, customerCapBonus: 2 },
-      { level: 2, costCoins: 450, upgradeDurationSec: 120, coinsPerMin: 52, vibeBonus: 34, esportsPower: 0, customerCapBonus: 3 },
-      { level: 3, costCoins: 1150, upgradeDurationSec: 480, coinsPerMin: 95, vibeBonus: 62, esportsPower: 0, customerCapBonus: 4 },
-      { level: 4, costCoins: 2800, upgradeDurationSec: 1500, coinsPerMin: 165, vibeBonus: 105, esportsPower: 0, customerCapBonus: 5 },
-      { level: 5, costCoins: 6500, upgradeDurationSec: 3600, coinsPerMin: 285, vibeBonus: 175, esportsPower: 0, customerCapBonus: 7 },
+      { level: 1, costCoins: 120_000, upgradeDurationSec: 15, coinsPerMin: 11_000, vibeBonus: 18, esportsPower: 0, customerCapBonus: 2 },
+      { level: 2, costCoins: 260_000, upgradeDurationSec: 120, coinsPerMin: 21_000, vibeBonus: 34, esportsPower: 0, customerCapBonus: 3 },
+      { level: 3, costCoins: 560_000, upgradeDurationSec: 480, coinsPerMin: 38_000, vibeBonus: 62, esportsPower: 0, customerCapBonus: 4 },
+      { level: 4, costCoins: 1_200_000, upgradeDurationSec: 1500, coinsPerMin: 66_000, vibeBonus: 105, esportsPower: 0, customerCapBonus: 5 },
+      { level: 5, costCoins: 2_600_000, upgradeDurationSec: 3600, coinsPerMin: 115_000, vibeBonus: 175, esportsPower: 0, customerCapBonus: 7 },
     ],
   },
 
@@ -299,11 +301,11 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     maxCountByHqLevel: [1, 2, 3, 4, 5],
     spriteKey: 'shisha_station',
     levels: [
-      { level: 1, costCoins: 260, upgradeDurationSec: 15, coinsPerMin: 36, vibeBonus: 28, esportsPower: 0, customerCapBonus: 2 },
-      { level: 2, costCoins: 620, upgradeDurationSec: 150, coinsPerMin: 68, vibeBonus: 54, esportsPower: 0, customerCapBonus: 3 },
-      { level: 3, costCoins: 1500, upgradeDurationSec: 540, coinsPerMin: 120, vibeBonus: 96, esportsPower: 0, customerCapBonus: 4 },
-      { level: 4, costCoins: 3600, upgradeDurationSec: 1800, coinsPerMin: 210, vibeBonus: 165, esportsPower: 0, customerCapBonus: 5 },
-      { level: 5, costCoins: 8200, upgradeDurationSec: 3900, coinsPerMin: 350, vibeBonus: 270, esportsPower: 0, customerCapBonus: 6 },
+      { level: 1, costCoins: 150_000, upgradeDurationSec: 15, coinsPerMin: 14_500, vibeBonus: 28, esportsPower: 0, customerCapBonus: 2 },
+      { level: 2, costCoins: 330_000, upgradeDurationSec: 150, coinsPerMin: 27_000, vibeBonus: 54, esportsPower: 0, customerCapBonus: 3 },
+      { level: 3, costCoins: 720_000, upgradeDurationSec: 540, coinsPerMin: 48_000, vibeBonus: 96, esportsPower: 0, customerCapBonus: 4 },
+      { level: 4, costCoins: 1_550_000, upgradeDurationSec: 1800, coinsPerMin: 84_000, vibeBonus: 165, esportsPower: 0, customerCapBonus: 5 },
+      { level: 5, costCoins: 3_400_000, upgradeDurationSec: 3900, coinsPerMin: 145_000, vibeBonus: 270, esportsPower: 0, customerCapBonus: 6 },
     ],
   },
 
@@ -318,30 +320,30 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     maxCountByHqLevel: [2, 3, 4, 5, 6],
     spriteKey: 'domino_table',
     levels: [
-      { level: 1, costCoins: 220, upgradeDurationSec: 15, coinsPerMin: 24, vibeBonus: 24, esportsPower: 4, customerCapBonus: 4 },
-      { level: 2, costCoins: 540, upgradeDurationSec: 120, coinsPerMin: 46, vibeBonus: 45, esportsPower: 8, customerCapBonus: 6 },
-      { level: 3, costCoins: 1350, upgradeDurationSec: 480, coinsPerMin: 84, vibeBonus: 82, esportsPower: 15, customerCapBonus: 8 },
-      { level: 4, costCoins: 3200, upgradeDurationSec: 1500, coinsPerMin: 148, vibeBonus: 140, esportsPower: 26, customerCapBonus: 10 },
-      { level: 5, costCoins: 7400, upgradeDurationSec: 3600, coinsPerMin: 255, vibeBonus: 230, esportsPower: 42, customerCapBonus: 14 },
+      { level: 1, costCoins: 100_000, upgradeDurationSec: 15, coinsPerMin: 9_500, vibeBonus: 24, esportsPower: 4, customerCapBonus: 4 },
+      { level: 2, costCoins: 220_000, upgradeDurationSec: 120, coinsPerMin: 18_000, vibeBonus: 45, esportsPower: 8, customerCapBonus: 6 },
+      { level: 3, costCoins: 480_000, upgradeDurationSec: 480, coinsPerMin: 32_000, vibeBonus: 82, esportsPower: 15, customerCapBonus: 8 },
+      { level: 4, costCoins: 1_050_000, upgradeDurationSec: 1500, coinsPerMin: 56_000, vibeBonus: 140, esportsPower: 26, customerCapBonus: 10 },
+      { level: 5, costCoins: 2_300_000, upgradeDurationSec: 3600, coinsPerMin: 96_000, vibeBonus: 230, esportsPower: 42, customerCapBonus: 14 },
     ],
   },
 
   match_tv: {
     id: 'match_tv',
-    nameAr: 'شاشة الماتشات',
-    nameEn: 'Football Match Screen',
-    descriptionAr: 'شاشة كبيرة للماتشات القمة والدوريات — تضاعف حماس القهوة وتجيب مكافآت وقت الماتش!',
+    nameAr: 'تلفزيون الماتشات (TV)',
+    nameEn: 'Match TV',
+    descriptionAr: 'تلفزيون كبير للماتشات القمة والدوريات — متاح من أول مستوى ويضاعف حماس القهوة والكاش وقت الماتش!',
     zone: 'ahwa',
     footprint: { w: 2, h: 1 },
-    unlockHqLevel: 2,
-    maxCountByHqLevel: [0, 1, 2, 2, 3],
+    unlockHqLevel: 1,
+    maxCountByHqLevel: [1, 2, 2, 3, 4],
     spriteKey: 'match_tv',
     levels: [
-      { level: 1, costCoins: 550, upgradeDurationSec: 20, coinsPerMin: 55, vibeBonus: 48, esportsPower: 12, customerCapBonus: 5 },
-      { level: 2, costCoins: 1250, upgradeDurationSec: 240, coinsPerMin: 102, vibeBonus: 88, esportsPower: 22, customerCapBonus: 7 },
-      { level: 3, costCoins: 2900, upgradeDurationSec: 900, coinsPerMin: 180, vibeBonus: 155, esportsPower: 38, customerCapBonus: 10 },
-      { level: 4, costCoins: 6400, upgradeDurationSec: 2700, coinsPerMin: 310, vibeBonus: 260, esportsPower: 65, customerCapBonus: 13 },
-      { level: 5, costCoins: 14000, upgradeDurationSec: 5400, coinsPerMin: 520, vibeBonus: 420, esportsPower: 105, customerCapBonus: 18 },
+      { level: 1, costCoins: 135_000, upgradeDurationSec: 20, coinsPerMin: 16_000, vibeBonus: 48, esportsPower: 12, customerCapBonus: 5 },
+      { level: 2, costCoins: 300_000, upgradeDurationSec: 240, coinsPerMin: 30_000, vibeBonus: 88, esportsPower: 22, customerCapBonus: 7 },
+      { level: 3, costCoins: 650_000, upgradeDurationSec: 900, coinsPerMin: 54_000, vibeBonus: 155, esportsPower: 38, customerCapBonus: 10 },
+      { level: 4, costCoins: 1_450_000, upgradeDurationSec: 2700, coinsPerMin: 95_000, vibeBonus: 260, esportsPower: 65, customerCapBonus: 13 },
+      { level: 5, costCoins: 3_200_000, upgradeDurationSec: 5400, coinsPerMin: 165_000, vibeBonus: 420, esportsPower: 105, customerCapBonus: 18 },
     ],
   },
 
@@ -357,11 +359,11 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     maxCountByHqLevel: [2, 3, 4, 5, 6],
     spriteKey: 'gaming_pc',
     levels: [
-      { level: 1, costCoins: 300, upgradeDurationSec: 15, coinsPerMin: 32, vibeBonus: 6, esportsPower: 38, customerCapBonus: 2 },
-      { level: 2, costCoins: 720, upgradeDurationSec: 150, coinsPerMin: 60, vibeBonus: 12, esportsPower: 72, customerCapBonus: 3 },
-      { level: 3, costCoins: 1750, upgradeDurationSec: 600, coinsPerMin: 108, vibeBonus: 22, esportsPower: 130, customerCapBonus: 4 },
-      { level: 4, costCoins: 4100, upgradeDurationSec: 1800, coinsPerMin: 190, vibeBonus: 38, esportsPower: 225, customerCapBonus: 5 },
-      { level: 5, costCoins: 9400, upgradeDurationSec: 4200, coinsPerMin: 325, vibeBonus: 64, esportsPower: 380, customerCapBonus: 7 },
+      { level: 1, costCoins: 180_000, upgradeDurationSec: 15, coinsPerMin: 15_000, vibeBonus: 6, esportsPower: 38, customerCapBonus: 2 },
+      { level: 2, costCoins: 390_000, upgradeDurationSec: 150, coinsPerMin: 28_000, vibeBonus: 12, esportsPower: 72, customerCapBonus: 3 },
+      { level: 3, costCoins: 850_000, upgradeDurationSec: 600, coinsPerMin: 50_000, vibeBonus: 22, esportsPower: 130, customerCapBonus: 4 },
+      { level: 4, costCoins: 1_850_000, upgradeDurationSec: 1800, coinsPerMin: 88_000, vibeBonus: 38, esportsPower: 225, customerCapBonus: 5 },
+      { level: 5, costCoins: 4_000_000, upgradeDurationSec: 4200, coinsPerMin: 150_000, vibeBonus: 64, esportsPower: 380, customerCapBonus: 7 },
     ],
   },
 
@@ -376,11 +378,11 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     maxCountByHqLevel: [1, 2, 3, 4, 5],
     spriteKey: 'ps5_booth',
     levels: [
-      { level: 1, costCoins: 420, upgradeDurationSec: 20, coinsPerMin: 44, vibeBonus: 16, esportsPower: 46, customerCapBonus: 3 },
-      { level: 2, costCoins: 980, upgradeDurationSec: 180, coinsPerMin: 82, vibeBonus: 30, esportsPower: 86, customerCapBonus: 4 },
-      { level: 3, costCoins: 2300, upgradeDurationSec: 720, coinsPerMin: 148, vibeBonus: 54, esportsPower: 155, customerCapBonus: 6 },
-      { level: 4, costCoins: 5200, upgradeDurationSec: 2100, coinsPerMin: 255, vibeBonus: 92, esportsPower: 265, customerCapBonus: 8 },
-      { level: 5, costCoins: 11800, upgradeDurationSec: 4800, coinsPerMin: 430, vibeBonus: 150, esportsPower: 440, customerCapBonus: 10 },
+      { level: 1, costCoins: 250_000, upgradeDurationSec: 20, coinsPerMin: 20_000, vibeBonus: 16, esportsPower: 46, customerCapBonus: 3 },
+      { level: 2, costCoins: 540_000, upgradeDurationSec: 180, coinsPerMin: 37_000, vibeBonus: 30, esportsPower: 86, customerCapBonus: 4 },
+      { level: 3, costCoins: 1_150_000, upgradeDurationSec: 720, coinsPerMin: 66_000, vibeBonus: 54, esportsPower: 155, customerCapBonus: 6 },
+      { level: 4, costCoins: 2_500_000, upgradeDurationSec: 2100, coinsPerMin: 115_000, vibeBonus: 92, esportsPower: 265, customerCapBonus: 8 },
+      { level: 5, costCoins: 5_400_000, upgradeDurationSec: 4800, coinsPerMin: 195_000, vibeBonus: 150, esportsPower: 440, customerCapBonus: 10 },
     ],
   },
 
@@ -395,11 +397,11 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     maxCountByHqLevel: [0, 1, 2, 2, 3],
     spriteKey: 'fiber_router',
     levels: [
-      { level: 1, costCoins: 480, upgradeDurationSec: 15, coinsPerMin: 18, vibeBonus: 10, esportsPower: 55, customerCapBonus: 1 },
-      { level: 2, costCoins: 1100, upgradeDurationSec: 180, coinsPerMin: 34, vibeBonus: 18, esportsPower: 105, customerCapBonus: 2 },
-      { level: 3, costCoins: 2600, upgradeDurationSec: 660, coinsPerMin: 62, vibeBonus: 34, esportsPower: 190, customerCapBonus: 3 },
-      { level: 4, costCoins: 5800, upgradeDurationSec: 2100, coinsPerMin: 110, vibeBonus: 58, esportsPower: 330, customerCapBonus: 4 },
-      { level: 5, costCoins: 12800, upgradeDurationSec: 4500, coinsPerMin: 185, vibeBonus: 95, esportsPower: 540, customerCapBonus: 5 },
+      { level: 1, costCoins: 200_000, upgradeDurationSec: 15, coinsPerMin: 12_000, vibeBonus: 10, esportsPower: 55, customerCapBonus: 1 },
+      { level: 2, costCoins: 440_000, upgradeDurationSec: 180, coinsPerMin: 22_000, vibeBonus: 18, esportsPower: 105, customerCapBonus: 2 },
+      { level: 3, costCoins: 950_000, upgradeDurationSec: 660, coinsPerMin: 40_000, vibeBonus: 34, esportsPower: 190, customerCapBonus: 3 },
+      { level: 4, costCoins: 2_100_000, upgradeDurationSec: 2100, coinsPerMin: 70_000, vibeBonus: 58, esportsPower: 330, customerCapBonus: 4 },
+      { level: 5, costCoins: 4_500_000, upgradeDurationSec: 4500, coinsPerMin: 120_000, vibeBonus: 95, esportsPower: 540, customerCapBonus: 5 },
     ],
   },
 
@@ -414,15 +416,16 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     maxCountByHqLevel: [0, 1, 1, 2, 2],
     spriteKey: 'ac_generator',
     levels: [
-      { level: 1, costCoins: 600, upgradeDurationSec: 20, coinsPerMin: 15, vibeBonus: 30, esportsPower: 32, customerCapBonus: 2, powerCutShieldPct: 30 },
-      { level: 2, costCoins: 1350, upgradeDurationSec: 240, coinsPerMin: 28, vibeBonus: 55, esportsPower: 60, customerCapBonus: 3, powerCutShieldPct: 50 },
-      { level: 3, costCoins: 3100, upgradeDurationSec: 840, coinsPerMin: 52, vibeBonus: 98, esportsPower: 108, customerCapBonus: 4, powerCutShieldPct: 70 },
-      { level: 4, costCoins: 6900, upgradeDurationSec: 2400, coinsPerMin: 92, vibeBonus: 168, esportsPower: 185, customerCapBonus: 6, powerCutShieldPct: 85 },
-      { level: 5, costCoins: 15000, upgradeDurationSec: 5400, coinsPerMin: 155, vibeBonus: 275, esportsPower: 310, customerCapBonus: 8, powerCutShieldPct: 100 },
+      { level: 1, costCoins: 300_000, upgradeDurationSec: 20, coinsPerMin: 14_000, vibeBonus: 30, esportsPower: 32, customerCapBonus: 2, powerCutShieldPct: 30 },
+      { level: 2, costCoins: 650_000, upgradeDurationSec: 240, coinsPerMin: 26_000, vibeBonus: 55, esportsPower: 60, customerCapBonus: 3, powerCutShieldPct: 50 },
+      { level: 3, costCoins: 1_400_000, upgradeDurationSec: 840, coinsPerMin: 46_000, vibeBonus: 98, esportsPower: 108, customerCapBonus: 4, powerCutShieldPct: 70 },
+      { level: 4, costCoins: 3_000_000, upgradeDurationSec: 2400, coinsPerMin: 80_000, vibeBonus: 168, esportsPower: 185, customerCapBonus: 6, powerCutShieldPct: 85 },
+      { level: 5, costCoins: 6_500_000, upgradeDurationSec: 5400, coinsPerMin: 135_000, vibeBonus: 275, esportsPower: 310, customerCapBonus: 8, powerCutShieldPct: 100 },
     ],
   },
 };
 
+export const STATION_CATALOG = STATIONS_CONFIG;
 export const STATION_LIST: StationConfig[] = Object.values(STATIONS_CONFIG);
 
 export const STARTER_STATIONS: Array<{ type: StationType; x: number; y: number; level: StationLevel }> = [
@@ -617,7 +620,7 @@ export const CHARACTERS_CONFIG: Record<CharacterId, CharacterConfig> = {
     preferredZone: 'ahwa',
     preferredStation: 'match_tv',
     spendMultiplier: 1.45,
-    unlockHqLevel: 2,
+    unlockHqLevel: 1,
     spriteKey: 'char_customer_ahwa',
     accentColor: '#22C55E',
   },
@@ -628,7 +631,7 @@ export const STAFF_LIST: CharacterConfig[] = CHARACTER_LIST.filter((c) => c.role
 export const CUSTOMER_LIST: CharacterConfig[] = CHARACTER_LIST.filter((c) => c.role === 'customer');
 
 // -----------------------------------------------------------------------------
-// 5. Payment SKUs (InstaPay & Vodafone Cash — EGP)
+// 5. Payment SKUs (InstaPay & Vodafone Cash — Minimum 30 EGP)
 // -----------------------------------------------------------------------------
 
 export const PAYMENT_SKUS: Record<SkuId, PaymentSkuConfig> = {
@@ -636,24 +639,24 @@ export const PAYMENT_SKUS: Record<SkuId, PaymentSkuConfig> = {
     id: 'pack_fakka',
     nameAr: 'كارت فكة',
     nameEn: 'Fakka Starter Pack',
-    subtitleAr: '150 جوهرة + 1 تسريع تطوير فوري',
-    priceEgp: 15,
+    subtitleAr: '320 جوهرة + 2 تسريع تطوير فوري',
+    priceEgp: 30,
     badgeAr: 'الأكثر مبيعاً',
     rewards: {
-      gems: 150,
-      instantSpeedups: 1,
+      gems: 320,
+      instantSpeedups: 2,
     },
   },
   pack_builder2: {
     id: 'pack_builder2',
     nameAr: 'الفني التاني',
     nameEn: '2nd Builder Slot',
-    subtitleAr: 'صنايعي إضافي دائم (تطويرين في نفس الوقت) + 100 جوهرة',
-    priceEgp: 25,
+    subtitleAr: 'صنايعي إضافي دائم (تطويرين في نفس الوقت) + 180 جوهرة',
+    priceEgp: 40,
     badgeAr: 'دائم للأبد',
     oneTimePurchase: true,
     rewards: {
-      gems: 100,
+      gems: 180,
       extraBuilderPermanent: true,
     },
   },
@@ -661,11 +664,11 @@ export const PAYMENT_SKUS: Record<SkuId, PaymentSkuConfig> = {
     id: 'pack_gold_pass',
     nameAr: 'السيزون باس الذهبي',
     nameEn: 'Gold Season Pass (30 Days)',
-    subtitleAr: 'VIP 30 يوم: +50% أرباح، -25% وقت تطوير، +25% مكافآت طلبات، ثيم نيون حصري',
-    priceEgp: 35,
+    subtitleAr: 'VIP 30 يوم: +50% أرباح، -25% وقت تطوير، +25% مكافآت طلبات، +150 جوهرة وثيم نيون حصري',
+    priceEgp: 50,
     badgeAr: 'أفضل قيمة',
     rewards: {
-      gems: 80,
+      gems: 150,
       vipDays: 30,
       upgradeTimeReductionPct: VIP_BONUSES.upgradeTimeReductionPct,
       offlineCashBonusPct: VIP_BONUSES.offlineCashBonusPct,
@@ -676,11 +679,11 @@ export const PAYMENT_SKUS: Record<SkuId, PaymentSkuConfig> = {
     id: 'pack_emperor',
     nameAr: 'باقة المعلم الكبير',
     nameEn: 'Grand Master Bundle',
-    subtitleAr: '650 جوهرة + شارة VIP ذهبية + 14 يوم VIP',
-    priceEgp: 50,
+    subtitleAr: '1,000 جوهرة + شارة VIP ذهبية + 14 يوم VIP',
+    priceEgp: 75,
     badgeAr: 'ملكي 👑',
     rewards: {
-      gems: 650,
+      gems: 1000,
       vipGoldBadge: true,
       vipDays: 14,
     },
@@ -725,7 +728,7 @@ export const GEM_SHOP_ITEMS: Record<GemActionType, GemShopItemConfig> = {
     id: 'coin_vault',
     nameAr: 'خزنة كاش فورية',
     nameEn: 'Instant Cash Vault',
-    descriptionAr: 'خزنة كاش فورية: +2,500 جنيه × مستوى المقر مباشرة في رصيدك',
+    descriptionAr: 'خزنة كاش فورية: +120,000 جنيه × مستوى المقر مباشرة في رصيدك',
     icon: '💰',
     costGems: 20,
     badgeAr: 'كاش سريع',
@@ -736,8 +739,61 @@ export const GEM_SHOP_ITEM_LIST: GemShopItemConfig[] = Object.values(GEM_SHOP_IT
 
 export function getCoinVaultAmount(hqLevel: number): number {
   const clamped = Math.max(1, Math.min(5, Math.floor(hqLevel)));
-  return 2500 * clamped;
+  return 120_000 * clamped;
 }
+
+// -----------------------------------------------------------------------------
+// 5c. Live Events Catalog (including Customer Fight that pauses business)
+// -----------------------------------------------------------------------------
+
+export const LIVE_EVENT_CONFIGS: Record<GameEventType, LiveEventConfig> = {
+  power_cut: {
+    type: 'power_cut',
+    titleAr: '⚡ النور قطع في الشارع!',
+    descriptionAr: 'اضغط بسرعة لتشغيل المولد وإنقاذ الأجهزة والزباين واحصل على مكافأة طوارئ!',
+    ctaAr: 'شغّل المولد ⚡',
+    minRewardCoins: 40_000,
+    incomeMultiplier: 1.8,
+    baseRewardGems: 0,
+  },
+  match_rush: {
+    type: 'match_rush',
+    titleAr: '⚽ ماتش القمة بدأ!',
+    descriptionAr: 'القهوة اتملت زباين! اضغط لخدمة موجة الطلبات ومضاعفة الإيراد فوراً!',
+    ctaAr: 'خدم الزباين ⚽',
+    minRewardCoins: 55_000,
+    incomeMultiplier: 2.2,
+    baseRewardGems: 0,
+  },
+  vip_visit: {
+    type: 'vip_visit',
+    titleAr: '🎥 زيارة ستريمر VIP!',
+    descriptionAr: 'ميدو ستريم فاتح لايف من السايبر بتاعك! استقبله بسرعة وخد بقشيش وجواهر!',
+    ctaAr: 'استقبل الـ VIP ✨',
+    minRewardCoins: 60_000,
+    incomeMultiplier: 2.0,
+    baseRewardGems: 2,
+  },
+  internet_drop: {
+    type: 'internet_drop',
+    titleAr: '📡 البنج علي فجأة!',
+    descriptionAr: 'رستر راوتر الفايبر بسرعة قبل ما شلة الجيمنج تزعل وخد مكافأة الأداء!',
+    ctaAr: 'رستر الراوتر 📡',
+    minRewardCoins: 45_000,
+    incomeMultiplier: 1.7,
+    baseRewardGems: 1,
+  },
+  customer_fight: {
+    type: 'customer_fight',
+    titleAr: '🥊 خناقة في القهوة!',
+    descriptionAr: 'الزباين بيتخانقوا والشغل واقف! اضغط بسرعة لفض الخناقة عشان الشغل يكمل!',
+    ctaAr: '🛑 فض الخناقة وكمل الشغل',
+    minRewardCoins: 50_000,
+    incomeMultiplier: 1.9,
+    baseRewardGems: 1,
+    pausesBusiness: true,
+  },
+};
 
 // -----------------------------------------------------------------------------
 // 6. Shared Deterministic Calculation Helpers
@@ -818,7 +874,7 @@ export function computeEmpireStats(
   let vibe = 0;
   let esportsPower = 0;
   let maxCustomers = 0;
-  let registerCap = 1000;
+  let registerCap = 350_000;
   let unlockedGridSpan = 16;
   let powerCutShieldPct = 0;
   let activeBuildersUsed = 0;
@@ -839,7 +895,7 @@ export function computeEmpireStats(
     if (st.type === 'cafe_hq') {
       hqLevel = st.level;
       hqCoinsPerMin += lvlCfg.coinsPerMin;
-      registerCap = lvlCfg.registerCapBonus ?? 1500;
+      registerCap = lvlCfg.registerCapBonus ?? 350_000;
       unlockedGridSpan = lvlCfg.unlockedGridSpan ?? 16;
     } else if (cfg.zone === 'ahwa') {
       ahwaCoinsPerMin += lvlCfg.coinsPerMin;

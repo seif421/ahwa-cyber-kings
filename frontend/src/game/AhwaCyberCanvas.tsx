@@ -81,6 +81,9 @@ export interface AhwaCyberCanvasProps {
   onCollectCoins: () => void;
   onResolveEvent: () => void;
   onServeCustomerOrder?: (order: ServedCustomerOrderPayload) => void;
+  fightActive?: boolean;
+  onFightStarted?: () => void;
+  onBreakFight?: () => void;
 }
 
 // -----------------------------------------------------------------------------
@@ -217,6 +220,7 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
     props.moveMode,
     props.activeEvent,
     props.selectedStationId,
+    props.fightActive,
   ]);
 
   useEffect(() => {
@@ -239,6 +243,7 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
     const skyStarsLayer = new Container();
     const world = new Container();
     const floorLayer = new Container();
+    const fightFloorRingGfx = new Graphics();
     const ghostLayer = new Container();
     const entityLayer = new Container();
     entityLayer.sortableChildren = true;
@@ -298,6 +303,40 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
     eventBubble.visible = false;
     calloutLayer.addChild(eventHighlightGfx, eventBubble);
     let eventHitZone: CalloutHitZone | null = null;
+
+    // Customer Fight ("خناقة في القهوة! 🥊") floating tap-to-break action bubble
+    const fightBubble = new Container();
+    const fightBubbleBg = new Graphics();
+    const fightBubbleTitle = new Text({
+      text: '🛑 فض الخناقة!',
+      resolution: 2,
+      style: {
+        fontFamily: 'Cairo, Tajawal, system-ui, sans-serif',
+        fontSize: 15.5,
+        fontWeight: '900',
+        fill: 0xffffff,
+        stroke: { color: 0x450a0a, width: 3 },
+      },
+    });
+    fightBubbleTitle.anchor.set(0.5);
+    fightBubbleTitle.position.set(0, -6);
+    const fightBubbleSub = new Text({
+      text: 'الشغل واقف — اضغط هنا',
+      resolution: 2,
+      style: {
+        fontFamily: 'Cairo, Tajawal, system-ui, sans-serif',
+        fontSize: 10.5,
+        fontWeight: '800',
+        fill: 0xfef08a,
+      },
+    });
+    fightBubbleSub.anchor.set(0.5);
+    fightBubbleSub.position.set(0, 12);
+    fightBubble.addChild(fightBubbleBg, fightBubbleTitle, fightBubbleSub);
+    fightBubble.visible = false;
+    calloutLayer.addChild(fightBubble);
+    let fightHitZone: CalloutHitZone | null = null;
+    let prevEffectiveFightActive = false;
 
     // Screen-space blackout / stadium glow overlay
     const blackoutGfx = new Graphics();
@@ -808,6 +847,28 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
     // Full World State Sync (called when React props or loaded assets change)
     // -------------------------------------------------------------------------
 
+    const syncFightFromProps = (nowMs: number) => {
+      const { fightActive, activeEvent } = propsRef.current;
+      const eventType = getActiveEventType(activeEvent, nowMs);
+      const effectiveFightActive = Boolean(fightActive) || eventType === 'customer_fight';
+
+      if (effectiveFightActive && !prevEffectiveFightActive) {
+        if (!characters.isFightActive()) {
+          const started = characters.startFight(navGrid, particles);
+          if (started) {
+            prevEffectiveFightActive = true;
+          }
+        } else {
+          prevEffectiveFightActive = true;
+        }
+      } else if (!effectiveFightActive && prevEffectiveFightActive) {
+        if (characters.isFightActive()) {
+          characters.breakFight(navGrid, particles);
+        }
+        prevEffectiveFightActive = false;
+      }
+    };
+
     const syncWorldFromProps = () => {
       if (disposed || !initialized) return;
       const { player, stations, activeEvent, selectedStationId } = propsRef.current;
@@ -865,6 +926,9 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
       const eventType = getActiveEventType(activeEvent, Date.now());
       characters.syncRoster(hqLevel, stations, navGrid, eventType);
 
+      // Sync external fightActive prop / server customer_fight event into the map
+      syncFightFromProps(Date.now());
+
       // Refresh placement/move ghost preview
       refreshGhostPreview();
     };
@@ -881,6 +945,10 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
       const { player, stations, pendingCoins, activeEvent, moveMode } = propsRef.current;
       const isVip = isVipActiveAt(player.vipUntil, nowMs);
       const activeEventType = getActiveEventType(activeEvent, nowMs);
+      const isServerFightEvent = activeEventType === 'customer_fight';
+
+      // Keep external fightActive prop / customer_fight event synced with map fighters
+      syncFightFromProps(nowMs);
 
       // 1. Twinkle Cairo evening stars
       for (let i = 0; i < stars.length; i++) {
@@ -1003,10 +1071,11 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
       }
 
       // 4. Live Interactive Events (power_cut / match_rush / internet_drop / vip_visit)
+      //    Note: customer_fight is rendered directly over the fighting pair in section 5.5!
       eventHighlightGfx.clear();
       blackoutGfx.clear();
 
-      if (activeEventType && activeEvent) {
+      if (activeEventType && activeEvent && !isServerFightEvent) {
         const targetStation = findEventTargetStation(stations, activeEventType);
         const targetNode = targetStation ? stationNodes.get(targetStation.id) : null;
 
@@ -1107,12 +1176,89 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
       }
 
       // 5. Update Egyptian Staff/Customer Agents & Object-Pooled Particles
-      characters.update(dt, navGrid, stations, particles, activeEventType, rushModeActive);
+      characters.update(dt, navGrid, stations, particles, activeEventType, rushModeActive, () => {
+        propsRef.current.onFightStarted?.();
+      });
+
+      // 5.5. Customer Fight ("خناقة في القهوة! 🥊") Danger Ring + Clickable "🛑 فض الخناقة!" Action Bubble
+      fightFloorRingGfx.clear();
+      const fightAnchor = characters.getFightVisualAnchor();
+      if (fightAnchor) {
+        const pulse = 0.5 + 0.5 * Math.sin(elapsed * 9.5);
+        const shockT = (elapsed * 1.35) % 1;
+
+        // Subtle crimson tension pulse on screen so player notices business is paused!
+        if (activeEventType !== 'power_cut') {
+          blackoutGfx.rect(0, 0, app.screen.width, app.screen.height).fill({
+            color: 0xef4444,
+            alpha: 0.04 + pulse * 0.035,
+          });
+        }
+
+        // Expanding outer danger shockwave ring on the floor
+        const outerRx = fightAnchor.radiusX * (1 + shockT * 0.55);
+        const outerRy = fightAnchor.radiusY * (1 + shockT * 0.55);
+        fightFloorRingGfx
+          .ellipse(fightAnchor.midX, fightAnchor.midY + 3, outerRx, outerRy)
+          .stroke({ width: 2.6, color: 0xf87171, alpha: (1 - shockT) * 0.85 });
+
+        // Primary pulsing crimson danger zone around the fighting pair
+        const rx = fightAnchor.radiusX * (0.94 + pulse * 0.1);
+        const ry = fightAnchor.radiusY * (0.94 + pulse * 0.1);
+        fightFloorRingGfx
+          .ellipse(fightAnchor.midX, fightAnchor.midY + 3, rx, ry)
+          .fill({ color: 0xdc2626, alpha: 0.22 + pulse * 0.16 })
+          .stroke({ width: 3.4, color: 0xef4444, alpha: 0.96 });
+        fightFloorRingGfx
+          .ellipse(fightAnchor.midX, fightAnchor.midY + 3, rx * 0.72, ry * 0.72)
+          .stroke({ width: 1.8, color: 0xfef08a, alpha: 0.5 + pulse * 0.4 });
+
+        // Prominent floating clickable "🛑 فض الخناقة!" button high above the fighters
+        const bob = Math.sin(elapsed * 7.5) * 4.5;
+        const bx = fightAnchor.midX;
+        const by = fightAnchor.midY - 126 + bob;
+        const bw = Math.max(154, Math.max(fightBubbleTitle.width, fightBubbleSub.width) + 28);
+        const bh = 48;
+        const scalePop = 1 + Math.sin(elapsed * 8.5) * 0.055;
+
+        fightBubbleBg.clear();
+        // Outer glowing crimson aura
+        fightBubbleBg
+          .roundRect(-bw / 2 - 5, -bh / 2 - 5, bw + 10, bh + 10, 19)
+          .fill({ color: 0xef4444, alpha: 0.24 + pulse * 0.24 });
+        // Drop shadow
+        fightBubbleBg
+          .roundRect(-bw / 2 + 2, -bh / 2 + 5, bw, bh, 15)
+          .fill({ color: 0x020617, alpha: 0.5 });
+        // Main urgent crimson pill
+        fightBubbleBg
+          .roundRect(-bw / 2, -bh / 2, bw, bh, 15)
+          .fill(0xdc2626)
+          .stroke({ width: 2.8, color: 0xfef08a, alpha: 0.98 });
+        // Pointer tail pointing down toward the brawl
+        fightBubbleBg
+          .poly([-8, bh / 2 - 1, 8, bh / 2 - 1, 0, bh / 2 + 10])
+          .fill(0xdc2626);
+        fightBubbleBg
+          .moveTo(-8, bh / 2)
+          .lineTo(0, bh / 2 + 10)
+          .lineTo(8, bh / 2)
+          .stroke({ width: 2.4, color: 0xfef08a, alpha: 0.96 });
+
+        fightBubble.position.set(bx, by);
+        fightBubble.scale.set(scalePop);
+        fightBubble.visible = true;
+        fightHitZone = { worldX: bx, worldY: by, halfW: bw * 0.62 + 10, halfH: bh * 0.72 + 10 };
+      } else {
+        fightBubble.visible = false;
+        fightHitZone = null;
+      }
+
       particles.update(dt, stations, player.neonThemeUnlocked, activeEventType);
     };
 
     // -------------------------------------------------------------------------
-    // Tap / Click Hit-Testing (Priority: Place/Move -> Event -> Coins -> Station)
+    // Tap / Click Hit-Testing (Priority: Place/Move -> Fight -> Event -> Coins -> Orders -> Station)
     // -------------------------------------------------------------------------
 
     const handleTapAtClient = (clientX: number, clientY: number) => {
@@ -1181,9 +1327,30 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
         return;
       }
 
-      // 3. Active Live Event callout or highlighted target station
       const activeEventType = getActiveEventType(activeEvent, Date.now());
-      if (activeEventType) {
+      const isServerFightEvent = activeEventType === 'customer_fight';
+
+      // 2.5. Active Customer Fight ("🛑 فض الخناقة!") — tap either fighting customer or floating action bubble!
+      if (characters.isFightActive()) {
+        const hitFightPill =
+          fightHitZone !== null &&
+          Math.abs(worldPt.x - fightHitZone.worldX) <= fightHitZone.halfW &&
+          Math.abs(worldPt.y - fightHitZone.worldY) <= fightHitZone.halfH;
+        const hitFightingCustomer = characters.hitTestFight(worldPt.x, worldPt.y);
+
+        if (hitFightPill || hitFightingCustomer) {
+          characters.breakFight(navGrid, particles);
+          if (propsRef.current.onBreakFight) {
+            propsRef.current.onBreakFight();
+          } else if (isServerFightEvent) {
+            onResolveEvent();
+          }
+          return;
+        }
+      }
+
+      // 3. Active Live Event callout or highlighted target station
+      if (activeEventType && !isServerFightEvent) {
         const hitEventPill =
           eventHitZone !== null &&
           Math.abs(worldPt.x - eventHitZone.worldX) <= eventHitZone.halfW &&
@@ -1480,6 +1647,7 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
       world.addChild(
         floorLayer,
         particles.underLayer,
+        fightFloorRingGfx,
         ghostLayer,
         entityLayer,
         particles.overLayer,

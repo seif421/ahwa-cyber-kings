@@ -3,6 +3,8 @@ import type {
   AdminReviewOrderRequest,
   AdminReviewOrderResponse,
   ApiErrorResponse,
+  BreakFightRequest,
+  BreakFightResponse,
   BuildStationRequest,
   BuildStationResponse,
   CollectCoinsRequest,
@@ -307,6 +309,13 @@ export const apiClient = {
 
   resolveEvent(body: ResolveEventRequest): Promise<ResolveEventResponse> {
     return apiRequest<ResolveEventResponse>('/api/game/event-resolve', {
+      method: 'POST',
+      body,
+    });
+  },
+
+  breakFight(body: BreakFightRequest = {}): Promise<BreakFightResponse> {
+    return apiRequest<BreakFightResponse>('/api/game/break-fight', {
       method: 'POST',
       body,
     });

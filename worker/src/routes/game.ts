@@ -13,6 +13,8 @@ import {
   isGridPlacementValid,
 } from '@shared/gameConfig';
 import type {
+  BreakFightRequest,
+  BreakFightResponse,
   BuildStationRequest,
   BuildStationResponse,
   CollectCoinsRequest,
@@ -42,12 +44,14 @@ import { Hono } from 'hono';
 import type { AppEnv } from '../env.js';
 import {
   buildGameStatePayload,
+  getActiveCustomerFight,
   loadAndAutoCompletePlayer,
   type PlayerEventRow,
 } from '../lib/gameState.js';
 import { requireAuth } from '../middleware/auth.js';
 
 const EVENT_RESOLVE_MIN_GAP_MS = 45_000;
+const LOCAL_FIGHT_REWARD_COOLDOWN_MS = 20_000;
 const SERVE_ORDER_MIN_GAP_MS = 1_500;
 const SERVE_GEM_COOLDOWN_MS = 30_000;
 const HYPE_BOOST_DURATION_SEC = 60;
@@ -59,6 +63,7 @@ const VALID_RESOLVE_ACTIONS = new Set<ResolveEventAction>([
   'use_generator',
   'serve_rush',
   'claim',
+  'break_fight',
 ]);
 
 const ORDER_CONFIG: Record<
@@ -66,27 +71,27 @@ const ORDER_CONFIG: Record<
   { baseCoins: number; labelAr: string; successAr: string }
 > = {
   tea: {
-    baseCoins: 18,
+    baseCoins: 6_500,
     labelAr: 'شاي بالنعناع',
     successAr: '🍵 كوباية شاي بالنعناع في الخمسينة! الزبون انبسط وسابلك بقشيش',
   },
   shisha: {
-    baseCoins: 24,
+    baseCoins: 8_500,
     labelAr: 'حجر شيشة تفاحتين',
     successAr: '💨 حجر الشيشة ولّع والدخان عالي! مزاج الزباين في السما',
   },
   gaming: {
-    baseCoins: 28,
+    baseCoins: 10_500,
     labelAr: 'شحن ساعة PS5 / جيمنج',
     successAr: '🎮 جدّدت وقت اللعب على الجهاز بأعلى فريمات! شلة الجيمنج بيشكروك',
   },
   router: {
-    baseCoins: 30,
+    baseCoins: 11_500,
     labelAr: 'تظبيط البنج والراوتر',
     successAr: '📡 ظبّطت راوتر الفايبر والبنج نزل 15ms! مفيش لاج النهاردة',
   },
   vip_snack: {
-    baseCoins: 36,
+    baseCoins: 14_000,
     labelAr: 'ضيافة VIP للستريمر',
     successAr: '⭐ ضيافة VIP فاخرة! الزبون المميز سابلك بقشيش تقيل',
   },
@@ -96,6 +101,7 @@ const VALID_ORDER_TYPES = new Set<CustomerOrderType>(Object.keys(ORDER_CONFIG) a
 
 const lastServeOrderAtByPlayer = new Map<string, number>();
 const lastServeGemAtByPlayer = new Map<string, number>();
+const lastLocalFightBreakAtByPlayer = new Map<string, number>();
 const hypeBoostByPlayer = new Map<string, { endsAt: number; cooldownEndsAt: number }>();
 
 function pruneMapIfNeeded<K, V>(map: Map<K, V>) {
@@ -153,6 +159,18 @@ gameRoutes.post('/collect', async (c) => {
         messageAr: 'لم يتم العثور على حساب اللاعب.',
       },
       404,
+    );
+  }
+
+  if (synced.businessPaused) {
+    return c.json(
+      {
+        ok: false as const,
+        error: 'Business paused due to active customer fight',
+        code: 'FIGHT_ACTIVE',
+        messageAr: '🥊 فيه خناقة في القهوة والشغل واقف! فض الخناقة الأول عشان تكمل تحصيل الفلوس.',
+      },
+      409,
     );
   }
 
@@ -819,8 +837,22 @@ gameRoutes.post('/event-resolve', async (c) => {
     return c.json({ ok: false as const, error: 'Player not found', code: 'PLAYER_NOT_FOUND' }, 404);
   }
 
-  // Server-side anti-spam rate limit
+  const eventRow = await c.env.DB.prepare(
+    'SELECT * FROM player_events WHERE id = ? AND player_id = ?',
+  )
+    .bind(eventId, playerId)
+    .first<PlayerEventRow>();
+
+  if (!eventRow) {
+    return c.json(
+      { ok: false as const, error: 'Event not found', code: 'EVENT_NOT_FOUND', messageAr: 'الحدث غير موجود.' },
+      404,
+    );
+  }
+
+  // Server-side anti-spam rate limit (never block breaking up an active customer fight)
   if (
+    eventRow.type !== 'customer_fight' &&
     synced.playerRow.last_event_resolved_at &&
     nowMs - synced.playerRow.last_event_resolved_at < EVENT_RESOLVE_MIN_GAP_MS
   ) {
@@ -832,19 +864,6 @@ gameRoutes.post('/event-resolve', async (c) => {
         messageAr: 'تم استلام مكافأة حدث منذ لحظات، انتظر قليلاً للحدث القادم!',
       },
       429,
-    );
-  }
-
-  const eventRow = await c.env.DB.prepare(
-    'SELECT * FROM player_events WHERE id = ? AND player_id = ?',
-  )
-    .bind(eventId, playerId)
-    .first<PlayerEventRow>();
-
-  if (!eventRow) {
-    return c.json(
-      { ok: false as const, error: 'Event not found', code: 'EVENT_NOT_FOUND', messageAr: 'الحدث غير موجود.' },
-      404,
     );
   }
 
@@ -890,6 +909,8 @@ gameRoutes.post('/event-resolve', async (c) => {
     messageAr = '🎥 ميدو ستريم انبسط جداً من السايبر ووزّع هدايا وجواهر!';
   } else if (eventRow.type === 'internet_drop') {
     messageAr = '📡 البنج رجع أخضر 18ms واللعيبة بيشكروك!';
+  } else if (eventRow.type === 'customer_fight') {
+    messageAr = '🤝 فضّيت الخناقة بحكمة يا معلم! الزباين اتصالحوا والشغل رجع تاني!';
   }
 
   const rewardCoins = Math.round(eventRow.reward_coins * bonusMultiplier);
@@ -940,6 +961,145 @@ gameRoutes.post('/event-resolve', async (c) => {
     rewardCoins,
     rewardGems,
     messageAr,
+    state,
+  };
+  return c.json(response, 200);
+});
+
+// -----------------------------------------------------------------------------
+// POST /api/game/break-fight
+// Breaks up an active server customer_fight event OR a client-side map fight
+// so café business resumes immediately with a fair rate-limited reward.
+// -----------------------------------------------------------------------------
+gameRoutes.post('/break-fight', async (c) => {
+  const playerId = c.get('playerId');
+  let body: Partial<BreakFightRequest> = {};
+  try {
+    body = await c.req.json<Partial<BreakFightRequest>>();
+  } catch {
+    // Empty body is valid
+  }
+
+  const nowMs = Date.now();
+  const synced = await loadAndAutoCompletePlayer(c.env, playerId, { nowMs });
+  if (!synced) {
+    return c.json(
+      { ok: false as const, error: 'Player not found', code: 'PLAYER_NOT_FOUND', messageAr: 'لم يتم العثور على الحساب.' },
+      404,
+    );
+  }
+
+  // 1. Check for a matching or latest active server customer_fight event
+  let fightRow: PlayerEventRow | null = null;
+  const requestedEventId = (body.eventId ?? '').trim();
+  if (requestedEventId) {
+    const candidate = await c.env.DB.prepare(
+      `SELECT * FROM player_events
+       WHERE id = ? AND player_id = ? AND type = 'customer_fight' AND resolved = 0`,
+    )
+      .bind(requestedEventId, playerId)
+      .first<PlayerEventRow>();
+    if (candidate) fightRow = candidate;
+  }
+  if (!fightRow) {
+    fightRow = synced.activeFight ?? (await getActiveCustomerFight(c.env, playerId, nowMs));
+  }
+
+  if (fightRow && fightRow.resolved === 0) {
+    const rewardCoins = Math.max(0, fightRow.reward_coins);
+    const rewardGems = Math.max(0, fightRow.reward_gems);
+    const rewardXp = 25;
+
+    const batchRes = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `UPDATE player_events
+         SET resolved = 1, resolved_at = ?
+         WHERE id = ? AND player_id = ? AND resolved = 0`,
+      ).bind(nowMs, fightRow.id, playerId),
+
+      c.env.DB.prepare(
+        `UPDATE players
+         SET coins = coins + ?,
+             gems = gems + ?,
+             xp = xp + ?,
+             last_event_resolved_at = ?,
+             state_version = state_version + 1,
+             updated_at = ?
+         WHERE id = ?
+           AND EXISTS (
+             SELECT 1 FROM player_events WHERE id = ? AND player_id = ? AND resolved = 1 AND resolved_at = ?
+           )`,
+      ).bind(rewardCoins, rewardGems, rewardXp, nowMs, nowMs, playerId, fightRow.id, playerId, nowMs),
+    ]);
+
+    const resolvedNow = (batchRes[0]?.meta?.changes ?? 0) === 1;
+    const refreshed = await loadAndAutoCompletePlayer(c.env, playerId, { nowMs });
+    if (!refreshed) {
+      return c.json({ ok: false as const, error: 'Player not found', code: 'PLAYER_NOT_FOUND' }, 404);
+    }
+
+    const state = await buildGameStatePayload(c.env, refreshed, { allowSpawnEvent: false });
+    const response: BreakFightResponse = {
+      ok: true,
+      resolvedEventId: resolvedNow ? fightRow.id : null,
+      rewardCoins: resolvedNow ? rewardCoins : 0,
+      rewardGems: resolvedNow ? rewardGems : 0,
+      rewardXp: resolvedNow ? rewardXp : 0,
+      messageAr: resolvedNow
+        ? '🤝 فضّيت الخناقة يا معلم! الزباين اتصالحوا والشغل رجع يمشي تاني!'
+        : '🤝 الخناقة اتفضت خلاص والشغل شغال زي الفل!',
+      state,
+    };
+    return c.json(response, 200);
+  }
+
+  // 2. Client-side map fight between server event intervals: grant a rate-limited peacemaker reward
+  const lastLocalBreakMs = lastLocalFightBreakAtByPlayer.get(playerId) ?? 0;
+  const eligibleForReward = nowMs - lastLocalBreakMs >= LOCAL_FIGHT_REWARD_COOLDOWN_MS;
+
+  let rewardCoins = 0;
+  let rewardXp = 0;
+
+  if (eligibleForReward) {
+    rewardCoins = Math.max(15_000, Math.round(synced.computed.coinsPerMin * 0.6));
+    rewardXp = 15;
+
+    const updateRes = await c.env.DB.prepare(
+      `UPDATE players
+       SET coins = coins + ?,
+           xp = xp + ?,
+           state_version = state_version + 1,
+           updated_at = ?
+       WHERE id = ? AND state_version = ?`,
+    )
+      .bind(rewardCoins, rewardXp, nowMs, playerId, synced.playerRow.state_version)
+      .run();
+
+    if ((updateRes.meta.changes ?? 0) === 1) {
+      pruneMapIfNeeded(lastLocalFightBreakAtByPlayer);
+      lastLocalFightBreakAtByPlayer.set(playerId, nowMs);
+    } else {
+      rewardCoins = 0;
+      rewardXp = 0;
+    }
+  }
+
+  const refreshed = await loadAndAutoCompletePlayer(c.env, playerId, { nowMs });
+  if (!refreshed) {
+    return c.json({ ok: false as const, error: 'Player not found', code: 'PLAYER_NOT_FOUND' }, 404);
+  }
+
+  const state = await buildGameStatePayload(c.env, refreshed, { allowSpawnEvent: false });
+  const response: BreakFightResponse = {
+    ok: true,
+    resolvedEventId: null,
+    rewardCoins,
+    rewardGems: 0,
+    rewardXp,
+    messageAr:
+      rewardCoins > 0
+        ? `🤝 فضّيت الخناقة ورجّعت الهدوء للقهوة! +${rewardCoins.toLocaleString('en-US')} جنيه والشغل كمل!`
+        : '🤝 فضّيت الخناقة ورجّعت الهدوء للقهوة! الشغل شغال تاني!',
     state,
   };
   return c.json(response, 200);
@@ -999,9 +1159,21 @@ gameRoutes.post('/serve-order', async (c) => {
     );
   }
 
+  if (synced.businessPaused) {
+    return c.json(
+      {
+        ok: false as const,
+        error: 'Business paused due to active customer fight',
+        code: 'FIGHT_ACTIVE',
+        messageAr: '🥊 الشغل واقف بسبب خناقة الزباين! فض الخناقة الأول عشان تخدم الزباين.',
+      },
+      409,
+    );
+  }
+
   const cfg = ORDER_CONFIG[orderType];
   const hqScale = 1 + (synced.computed.hqLevel - 1) * 0.45;
-  const incomeBonus = Math.min(45, Math.floor(synced.computed.coinsPerMin * 0.08));
+  const incomeBonus = Math.min(18_000, Math.floor(synced.computed.coinsPerMin * 0.08));
   const comboMult = 1 + (combo - 1) * 0.15;
 
   const hypeState = hypeBoostByPlayer.get(playerId);
@@ -1012,7 +1184,7 @@ gameRoutes.post('/serve-order', async (c) => {
     : 1;
 
   const rewardCoins = Math.max(
-    15,
+    5_000,
     Math.round((cfg.baseCoins * hqScale + incomeBonus) * comboMult * rushMult * vipOrderMult),
   );
   const rewardXp = 5 + combo * 2;
@@ -1062,7 +1234,7 @@ gameRoutes.post('/serve-order', async (c) => {
 
   const state = await buildGameStatePayload(c.env, refreshed, { allowSpawnEvent: false });
   const bonusTag = rewardGems > 0 ? ' • +1 💎 بونص كومبو!' : rushHourActive ? ' • 🔥 ساعة الذروة x1.5!' : '';
-  const messageAr = `${cfg.successAr} (+${rewardCoins} ج، كومبو x${combo}${bonusTag})`;
+  const messageAr = `${cfg.successAr} (+${rewardCoins.toLocaleString('en-US')} ج، كومبو x${combo}${bonusTag})`;
 
   const response: ServeOrderResponse = {
     ok: true,
@@ -1114,8 +1286,8 @@ gameRoutes.post('/hype-boost', async (c) => {
   }
 
   const rewardCoins = Math.max(
-    80,
-    Math.round(synced.computed.coinsPerMin * 1.5 + synced.computed.hqLevel * 45),
+    30_000,
+    Math.round(synced.computed.coinsPerMin * 1.2 + synced.computed.hqLevel * 20_000),
   );
   const rewardXp = 25 + synced.computed.hqLevel * 10;
 
@@ -1161,7 +1333,7 @@ gameRoutes.post('/hype-boost', async (c) => {
     cooldownSec: HYPE_BOOST_COOLDOWN_SEC,
     endsAt: new Date(endsAtMs).toISOString(),
     cooldownEndsAt: new Date(cooldownEndsAtMs).toISOString(),
-    messageAr: `🔥 ساعة الذروة اشتغلت لمدة 60 ثانية! +${rewardCoins} جنيه فوري وبونص x1.5 على كل طلبات الزباين!`,
+    messageAr: `🔥 ساعة الذروة اشتغلت لمدة 60 ثانية! +${rewardCoins.toLocaleString('en-US')} جنيه فوري وبونص x1.5 على كل طلبات الزباين!`,
     state,
   };
   return c.json(response, 200);
