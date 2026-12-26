@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeftRight,
@@ -130,16 +130,19 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
     [playerSlots, rivalLineup],
   );
 
-  // When all 3 characters have been deployed into the rival's shop, finish the raid after 2.6s
+  const onBattleFinishedRef = useRef(onBattleFinished);
+  onBattleFinishedRef.current = onBattleFinished;
+  const allDeployed = deployedSlots[0] && deployedSlots[1] && deployedSlots[2];
+
+  // When all 3 characters have been deployed into the rival's shop, finish the raid after 2.4s
   useEffect(() => {
-    if (phase !== 'raid') return;
-    if (!deployedSlots.every(Boolean)) return;
+    if (phase !== 'raid' || !allDeployed) return;
     const t = window.setTimeout(() => {
       setPhase('result');
-      onBattleFinished?.();
-    }, 2600);
+      onBattleFinishedRef.current?.();
+    }, 2400);
     return () => window.clearTimeout(t);
-  }, [phase, deployedSlots, onBattleFinished]);
+  }, [phase, allDeployed]);
 
   const handlePickCharacter = (charId: CharacterId) => {
     setSelectedLineup((prev) => {
@@ -208,13 +211,27 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
   // FULL-SCREEN CLASH-OF-CLANS STYLE RAID VIEW OVER RIVAL'S REAL COFFEE SHOP
   if (phase === 'raid' && rivalLayout) {
     const deployPositions = [
-      { left: '28%', top: '48%' },
-      { left: '52%', top: '42%' },
-      { left: '72%', top: '52%' },
+      { left: '43%', top: '34%' },
+      { left: '51%', top: '28%' },
+      { left: '57%', top: '39%' },
     ];
 
     return createPortal(
       <div className="fixed inset-0 w-screen h-screen z-[100] bg-slate-950 flex flex-col overflow-hidden" dir="rtl">
+        <style>{`
+          @keyframes raidPatrol {
+            0% { transform: translate(-50%, -50%) translate(0px, 0px); }
+            25% { transform: translate(-50%, -50%) translate(18px, -8px); }
+            50% { transform: translate(-50%, -50%) translate(4px, 10px); }
+            75% { transform: translate(-50%, -50%) translate(-16px, -4px); }
+            100% { transform: translate(-50%, -50%) translate(0px, 0px); }
+          }
+          @keyframes raidCustomerLeave {
+            0% { transform: translate(-50%, -50%) translate(0px, 0px) scale(0.95); opacity: 1; }
+            75% { transform: translate(-50%, -50%) translate(-90px, 120px) scale(0.9); opacity: 0.9; }
+            100% { transform: translate(-50%, -50%) translate(-150px, 185px) scale(0.65); opacity: 0; }
+          }
+        `}</style>
         {/* Real Rival Isometric Coffee Shop & Cyber Map */}
         <div className="absolute inset-0">
           <AhwaCyberCanvas
@@ -275,38 +292,51 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
             return (
               <div
                 key={slot.characterId}
-                style={{ left: pos.left, top: pos.top }}
-                className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center animate-pop-in"
+                style={{
+                  left: pos.left,
+                  top: pos.top,
+                  animation: `raidPatrol ${2.6 + idx * 0.4}s ease-in-out infinite`,
+                }}
+                className="absolute flex flex-col items-center"
               >
                 <div className="mb-1 flex items-center gap-1 whitespace-nowrap rounded-2xl border border-cyan-400/70 bg-slate-950/95 px-2.5 py-1 text-[11px] font-black text-cyan-200 shadow-lg">
-                  <Megaphone className="h-3.5 w-3.5 text-amber-300 animate-bounce" />
+                  <Megaphone className="h-3.5 w-3.5 text-amber-300" />
                   <span>{AD_SLOGANS[slot.duelStyle]}</span>
                 </div>
                 <SpriteImage
                   spriteKey={slot.spriteKey}
                   alt={slot.nameAr}
-                  className="h-16 w-16 sm:h-20 sm:w-20 drop-shadow-[0_8px_16px_rgba(34,211,238,0.55)] animate-bounce"
+                  className="h-14 w-14 sm:h-16 sm:w-16 drop-shadow-[0_8px_16px_rgba(34,211,238,0.55)]"
                 />
-                <span className="rounded-full bg-cyan-600/90 border border-cyan-300 px-2.5 py-0.5 text-[11px] font-black text-white shadow">
+                <span className="rounded-full bg-cyan-600/90 border border-cyan-300 px-2 py-0.5 text-[10px] font-black text-white shadow">
                   {slot.nameAr}
                 </span>
               </div>
             );
           })}
 
-          {/* Leaving Rival Customers Streaming Out Toward the Exit */}
-          {leavingWave > 0 && (
-            <div
-              key={leavingWave}
-              className="absolute bottom-6 inset-x-0 flex justify-center gap-4 animate-bounce"
-            >
-              <div className="flex items-center gap-2 rounded-full border border-emerald-400/60 bg-slate-950/90 px-4 py-1.5 text-xs font-black text-emerald-200 shadow-xl">
-                <SpriteImage spriteKey="char_customer_ahwa" alt="زبون" className="h-8 w-8" />
-                <SpriteImage spriteKey="char_customer_gamer" alt="زبون" className="h-8 w-8" />
-                <span>الزباين سابوا قهوة {target.username} وجايين عندك! 🏃‍♂️💨</span>
+          {/* Rival Customers Visually Walking Out of the Rival's Shop and Vanishing */}
+          {leavingWave > 0 &&
+            [0, 1, 2, 3].map((cIdx) => (
+              <div
+                key={`leave-${leavingWave}-${cIdx}`}
+                style={{
+                  left: `${45 + cIdx * 3.5}%`,
+                  top: `${34 + (cIdx % 2) * 5}%`,
+                  animation: `raidCustomerLeave 1.8s ease-in ${cIdx * 0.18}s forwards`,
+                }}
+                className="absolute flex flex-col items-center"
+              >
+                <span className="mb-0.5 rounded-full bg-emerald-500/95 px-1.5 py-0.5 text-[9px] font-black text-slate-950 shadow whitespace-nowrap">
+                  رايحين عندك! 🏃‍♂️
+                </span>
+                <SpriteImage
+                  spriteKey={cIdx % 2 === 0 ? 'char_customer_ahwa' : 'char_customer_gamer'}
+                  alt="زبون ماشي"
+                  className="h-10 w-10 sm:h-12 sm:w-12 drop-shadow-md"
+                />
               </div>
-            </div>
-          )}
+            ))}
         </div>
 
         {/* Bottom Clash-of-Clans Troop Deployment Dock (Tap your 3 characters to deploy!) */}
