@@ -308,14 +308,35 @@ export interface ComputedEmpireStats {
   offlineCashBonusPct: number;
 }
 
+export interface UtilityBill {
+  rent: number;
+  electricity: number;
+  water: number;
+  gas: number;
+  total: number;
+  dueAt: string;
+  collectorNameAr: string;
+}
+
+export interface PayBillsResponse {
+  ok: true;
+  paidTotal: number;
+  messageAr: string;
+  state: GameStatePayload;
+}
+
 export interface GameStatePayload {
   player: PlayerProfile;
   stations: PlacedStation[];
   computed: ComputedEmpireStats;
-  /** Uncollected coins accumulated in the register since lastCollectedAt (capped at registerCap) */
+  /** Uncollected coins accumulated in the register during active play (0 while offline) */
   pendingCoins: number;
   activeEvent: ActiveGameEvent | null;
-  /** True when an active unresolved customer_fight event pauses café income & orders */
+  /** Unpaid landlord rent & utilities invoice (pauses business until paid) */
+  unpaidBill?: UtilityBill | null;
+  /** ISO timestamp when the next rent & utilities bill will arrive */
+  nextBillDueAt?: string | null;
+  /** True when an active unresolved customer_fight or unpaid landlord bill pauses café income & orders */
   businessPaused?: boolean;
   serverTime: string;
 }

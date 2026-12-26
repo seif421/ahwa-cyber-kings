@@ -3,6 +3,7 @@
 // =============================================================================
 
 import {
+  BILL_INTERVAL_MS,
   GEM_SHOP_ITEMS,
   STATIONS_CONFIG,
   VIP_BONUSES,
@@ -30,6 +31,7 @@ import type {
   HypeBoostResponse,
   MoveStationRequest,
   MoveStationResponse,
+  PayBillsResponse,
   ResolveEventAction,
   ResolveEventRequest,
   ResolveEventResponse,
@@ -159,6 +161,18 @@ gameRoutes.post('/collect', async (c) => {
         messageAr: 'لم يتم العثور على حساب اللاعب.',
       },
       404,
+    );
+  }
+
+  if (synced.unpaidBill) {
+    return c.json(
+      {
+        ok: false as const,
+        error: 'Business paused due to unpaid rent and utility bills',
+        code: 'BILLS_UNPAID',
+        messageAr: '🏠 صاحب الملك مستني الإيجار وفواتير الكهرباء والمياه والغاز! ادفع الفواتير الأول عشان الشغل يرجع.',
+      },
+      409,
     );
   }
 
@@ -1492,6 +1506,96 @@ gameRoutes.post('/gem-action', async (c) => {
     ...(rushCooldownReset !== undefined ? { rushCooldownReset } : {}),
     ...(raidsRefilled !== undefined ? { raidsRefilled } : {}),
     messageAr,
+    state,
+  };
+  return c.json(response, 200);
+});
+
+// -----------------------------------------------------------------------------
+// POST /api/game/pay-bills
+// Pays the landlord's rent + electricity + water + gas invoice so business resumes.
+// -----------------------------------------------------------------------------
+gameRoutes.post('/pay-bills', async (c) => {
+  const playerId = c.get('playerId');
+  const nowMs = Date.now();
+
+  const synced = await loadAndAutoCompletePlayer(c.env, playerId, { nowMs });
+  if (!synced) {
+    return c.json(
+      { ok: false as const, error: 'Player not found', code: 'PLAYER_NOT_FOUND', messageAr: 'لم يتم العثور على الحساب.' },
+      404,
+    );
+  }
+
+  const bill = synced.unpaidBill;
+  if (!bill || bill.total <= 0) {
+    const state = await buildGameStatePayload(c.env, synced, { allowSpawnEvent: false });
+    const response: PayBillsResponse = {
+      ok: true,
+      paidTotal: 0,
+      messageAr: '✅ معندكش فواتير مستحقة حالياً — الشغل ماشي تمام!',
+      state,
+    };
+    return c.json(response, 200);
+  }
+
+  if (synced.playerRow.coins < bill.total) {
+    return c.json(
+      {
+        ok: false as const,
+        error: `Insufficient coins to pay bills (need ${bill.total}, have ${synced.playerRow.coins})`,
+        code: 'INSUFFICIENT_COINS',
+        messageAr: `رصيدك مش كافي لدفع الإيجار والفواتير (${bill.total.toLocaleString('en-US')} جنيه) — اخدم زباين أو افتح خزنة الكاش!`,
+      },
+      400,
+    );
+  }
+
+  const nextDue = nowMs + BILL_INTERVAL_MS;
+  const updateRes = await c.env.DB.prepare(
+    `UPDATE players
+     SET coins = coins - ?,
+         unpaid_bill_total = 0,
+         unpaid_bill_json = NULL,
+         next_bill_due_at = ?,
+         last_collected_at = ?,
+         state_version = state_version + 1,
+         updated_at = ?
+     WHERE id = ? AND state_version = ? AND coins >= ?`,
+  )
+    .bind(
+      bill.total,
+      nextDue,
+      nowMs,
+      nowMs,
+      playerId,
+      synced.playerRow.state_version,
+      bill.total,
+    )
+    .run();
+
+  if ((updateRes.meta.changes ?? 0) !== 1) {
+    return c.json(
+      {
+        ok: false as const,
+        error: 'State conflict or insufficient coins',
+        code: 'STATE_CONFLICT',
+        messageAr: 'تغير الرصيد أثناء الدفع، حاول مرة تانية.',
+      },
+      409,
+    );
+  }
+
+  const refreshed = await loadAndAutoCompletePlayer(c.env, playerId, { nowMs });
+  if (!refreshed) {
+    return c.json({ ok: false as const, error: 'Player not found', code: 'PLAYER_NOT_FOUND' }, 404);
+  }
+
+  const state = await buildGameStatePayload(c.env, refreshed, { allowSpawnEvent: false });
+  const response: PayBillsResponse = {
+    ok: true,
+    paidTotal: bill.total,
+    messageAr: `✅ دفعت الإيجار والفواتير (${bill.total.toLocaleString('en-US')} جنيه) للمعلم صبحي — الكهرباء والمياه شغالين والشغل رجع!`,
     state,
   };
   return c.json(response, 200);

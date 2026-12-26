@@ -1,20 +1,79 @@
 import React from 'react';
-import { Clock, ShieldAlert, Sparkles, Tv, Wifi, Zap } from 'lucide-react';
+import { Clock, Home, ShieldAlert, Sparkles, Tv, Wifi, Zap } from 'lucide-react';
 import { useGameStore } from '../store/useGameStore';
-import { formatDurationAr, getRemainingSec } from '../utils/format';
+import { formatDurationAr, formatNumber, getRemainingSec } from '../utils/format';
 
 export const LiveEventBanner: React.FC = () => {
   const activeEvent = useGameStore((s) => s.activeEvent);
+  const unpaidBill = useGameStore((s) => s.unpaidBill);
+  const player = useGameStore((s) => s.player);
   const isCustomerFightActive = useGameStore((s) => s.isCustomerFightActive);
   const serverTimeOffsetMs = useGameStore((s) => s.serverTimeOffsetMs);
   useGameStore((s) => s.tickMs);
   const busyAction = useGameStore((s) => s.busyAction);
   const resolveActiveEvent = useGameStore((s) => s.resolveActiveEvent);
   const breakCustomerFight = useGameStore((s) => s.breakCustomerFight);
+  const payBills = useGameStore((s) => s.payBills);
+  const openModal = useGameStore((s) => s.openModal);
   const placementMode = useGameStore((s) => s.placementMode);
   const moveMode = useGameStore((s) => s.moveMode);
 
   if (placementMode || moveMode) return null;
+
+  if (unpaidBill && unpaidBill.total > 0) {
+    const isPaying = busyAction === 'pay-bills';
+    const canAfford = (player?.coins ?? 0) >= unpaidBill.total;
+    return (
+      <div className="pointer-events-none fixed inset-x-0 top-[116px] sm:top-[104px] z-30 px-3">
+        <div className="pointer-events-auto mx-auto flex max-w-2xl flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border-2 border-amber-400/90 bg-gradient-to-l from-amber-950/96 via-slate-950/95 to-rose-950/95 px-3.5 py-2.5 shadow-[0_0_28px_rgba(245,158,11,0.4)] ring-2 ring-rose-500/35 backdrop-blur-md animate-pop-in">
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-300/70 bg-amber-500/25 text-amber-200 animate-pulse">
+              <Home className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs sm:text-sm font-black text-amber-100 leading-snug">
+                  🏠 {unpaidBill.collectorNameAr} وصل! الإيجار والفواتير مستحقة
+                </span>
+                <span className="inline-flex items-center rounded-md bg-rose-500/35 border border-rose-300/50 px-1.5 py-0.5 text-[10px] font-black text-rose-100 shrink-0">
+                  الشغل واقف
+                </span>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-bold text-amber-200/90">
+                <span className="whitespace-nowrap">🏠 إيجار: <b dir="ltr" className="tabular-nums">{formatNumber(unpaidBill.rent)}</b></span>
+                <span className="whitespace-nowrap">⚡ كهرباء: <b dir="ltr" className="tabular-nums">{formatNumber(unpaidBill.electricity)}</b></span>
+                <span className="whitespace-nowrap">💧 مياه: <b dir="ltr" className="tabular-nums">{formatNumber(unpaidBill.water)}</b></span>
+                <span className="whitespace-nowrap">🔥 غاز: <b dir="ltr" className="tabular-nums">{formatNumber(unpaidBill.gas)}</b></span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {canAfford ? (
+              <button
+                type="button"
+                disabled={isPaying}
+                onClick={() => void payBills()}
+                className="clash-btn-gold w-full sm:w-auto rounded-xl px-3.5 py-2 text-xs font-black text-slate-950 shadow-lg transition active:scale-95 disabled:opacity-60 whitespace-nowrap"
+              >
+                {isPaying
+                  ? 'جاري الدفع...'
+                  : `💵 ادفع ${formatNumber(unpaidBill.total)} جنيه`}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openModal('shop')}
+                className="clash-btn-gold w-full sm:w-auto rounded-xl px-3.5 py-2 text-xs font-black text-slate-950 shadow-lg transition active:scale-95 whitespace-nowrap"
+              >
+                💰 ناقصك كاش ({formatNumber(unpaidBill.total)}) — افتح الخزنة
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const remainingSec =
     activeEvent && !activeEvent.resolved

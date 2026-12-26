@@ -22,6 +22,7 @@ import type {
   MoveStationRequest,
   MoveStationResponse,
   MyOrdersResponse,
+  PayBillsResponse,
   PvpRaidRequest,
   PvpRaidResponse,
   PvpTargetsResponse,
@@ -318,6 +319,13 @@ export const apiClient = {
     return apiRequest<BreakFightResponse>('/api/game/break-fight', {
       method: 'POST',
       body,
+    });
+  },
+
+  payBills(): Promise<PayBillsResponse> {
+    return apiRequest<PayBillsResponse>('/api/game/pay-bills', {
+      method: 'POST',
+      body: {},
     });
   },
 

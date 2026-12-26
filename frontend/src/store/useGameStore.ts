@@ -21,6 +21,7 @@ import type {
   ResolveEventAction,
   ServeOrderResponse,
   StationType,
+  UtilityBill,
 } from '@shared/types';
 import {
   ApiClientError,
@@ -69,6 +70,8 @@ interface GameStoreState {
   lastSyncedAtMs: number;
   serverTimeOffsetMs: number;
   activeEvent: ActiveGameEvent | null;
+  unpaidBill: UtilityBill | null;
+  nextBillDueAt: string | null;
   localFightActive: boolean;
   isCustomerFightActive: boolean;
   businessPaused: boolean;
@@ -112,6 +115,7 @@ interface GameStoreState {
   resolveActiveEvent: (action?: ResolveEventAction) => Promise<void>;
   triggerLocalFight: () => void;
   breakCustomerFight: (source?: 'banner' | 'map') => Promise<void>;
+  payBills: () => Promise<void>;
   serveCustomerOrder: (
     orderType: CustomerOrderType,
     comboOverride?: number,
@@ -155,6 +159,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   lastSyncedAtMs: Date.now(),
   serverTimeOffsetMs: 0,
   activeEvent: null,
+  unpaidBill: null,
+  nextBillDueAt: null,
   localFightActive: false,
   isCustomerFightActive: false,
   businessPaused: false,
@@ -202,8 +208,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
     const activeEvent =
       state.activeEvent && !state.activeEvent.resolved ? state.activeEvent : null;
+    const unpaidBill = state.unpaidBill && state.unpaidBill.total > 0 ? state.unpaidBill : null;
     const serverFightActive = Boolean(
-      state.businessPaused || (activeEvent && activeEvent.type === 'customer_fight'),
+      activeEvent && activeEvent.type === 'customer_fight',
     );
 
     set((prev) => {
@@ -220,8 +227,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         lastSyncedAtMs: nowMs,
         serverTimeOffsetMs: offsetMs,
         activeEvent,
+        unpaidBill,
+        nextBillDueAt: state.nextBillDueAt ?? null,
         isCustomerFightActive: fightActive,
-        businessPaused: fightActive,
+        businessPaused: Boolean(fightActive || unpaidBill || state.businessPaused),
         tickMs: nowMs,
         selectedStationId: stillHasSelected ? prev.selectedStationId : null,
       };
@@ -239,6 +248,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       serverPendingCoins: 0,
       pendingCoins: 0,
       activeEvent: null,
+      unpaidBill: null,
+      nextBillDueAt: null,
       localFightActive: false,
       isCustomerFightActive: false,
       businessPaused: false,
@@ -304,13 +315,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       nextActiveEvent && !nextActiveEvent.resolved && nextActiveEvent.type === 'customer_fight',
     );
     const nextFightActive = state.localFightActive || serverFightActive;
+    const isTabVisible = typeof document === 'undefined' || document.visibilityState === 'visible';
+    const isPaused = Boolean(nextFightActive || state.unpaidBill);
 
-    // Pause live pending coin accrual while a customer fight is active
+    // Pause live pending coin accrual while a customer fight, unpaid landlord bill, or background/offline tab is active
     let nextPending = state.pendingCoins;
-    if (!nextFightActive) {
+    if (!isPaused && isTabVisible) {
       const elapsedMin = Math.max(0, (nowMs - state.lastSyncedAtMs) / 60_000);
       const vipMult = state.computed.isVipActive
-        ? 1 + VIP_BONUSES.offlineCashBonusPct / 100
+        ? 1 + VIP_BONUSES.passiveIncomeBonusPct / 100
         : 1;
       const liveAccrued = Math.floor(elapsedMin * state.computed.coinsPerMin * vipMult);
       nextPending = Math.min(
@@ -336,7 +349,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       pendingCoins: nextPending,
       activeEvent: nextActiveEvent,
       isCustomerFightActive: nextFightActive,
-      businessPaused: nextFightActive,
+      businessPaused: isPaused,
       orderCombo: nextCombo,
       rushHourEndsAtMs: nextRushEnds,
       rushHourCooldownEndsAtMs: nextRushCooldown,
@@ -629,6 +642,26 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         get().pushToast('🤝 فضّيت الخناقة والشغل رجع تاني!', 'success');
       } else {
         get().pushToast(extractErrorAr(err, 'تعذر فض الخناقة — حاول مرة تانية'), 'error');
+      }
+    } finally {
+      set({ busyAction: null });
+    }
+  },
+
+  async payBills() {
+    const { busyAction, unpaidBill } = get();
+    if (busyAction === 'pay-bills' || !unpaidBill) return;
+    set({ busyAction: 'pay-bills' });
+    try {
+      const res = await apiClient.payBills();
+      get().applyGameState(res.state);
+      get().pushToast(res.messageAr || '✅ تم دفع الإيجار والفواتير والشغل رجع!', 'success');
+    } catch (err) {
+      if (err instanceof ApiClientError && err.code === 'INSUFFICIENT_COINS') {
+        get().pushToast(err.messageAr || 'رصيدك مش كافي — افتح خزنة الكاش أو الشحن!', 'error');
+        get().openModal('shop');
+      } else {
+        get().pushToast(extractErrorAr(err, 'تعذر دفع الفواتير — حاول مرة تانية'), 'error');
       }
     } finally {
       set({ busyAction: null });

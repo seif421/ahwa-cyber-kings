@@ -3,9 +3,12 @@
 // =============================================================================
 
 import {
+  BILL_INTERVAL_MS,
   LIVE_EVENT_CONFIGS,
+  MAX_ACTIVE_ACCRUAL_WINDOW_MS,
   computeEmpireStats,
   computePendingCoins,
+  computeUtilityBill,
 } from '@shared/gameConfig';
 import type {
   ActiveGameEvent,
@@ -18,6 +21,7 @@ import type {
   StationLevel,
   StationStatus,
   StationType,
+  UtilityBill,
 } from '@shared/types';
 import type { Env } from '../env.js';
 
@@ -47,6 +51,9 @@ export interface PlayerRow {
   daily_raids_count: number;
   last_event_resolved_at: number | null;
   last_collected_at: number;
+  next_bill_due_at?: number | null;
+  unpaid_bill_total?: number;
+  unpaid_bill_json?: string | null;
   state_version: number;
   is_bot: number;
   is_admin: number;
@@ -165,6 +172,8 @@ export interface SyncedPlayerContext {
   computed: ComputedEmpireStats;
   pendingCoins: number;
   activeFight: PlayerEventRow | null;
+  unpaidBill: UtilityBill | null;
+  nextBillDueAt: string | null;
   businessPaused: boolean;
   nowMs: number;
 }
@@ -251,16 +260,63 @@ export async function loadAndAutoCompletePlayer(
     await env.DB.batch(statements);
   }
 
-  // When a customer fight is active, passive income accrual pauses at the fight's start time
-  const businessPaused = Boolean(activeFight);
+  // 1. Active-play-only enforcement: if player was offline/asleep (> 2 min), reset last_collected_at so 0 offline coins accrue
+  const extraUpdates: D1PreparedStatement[] = [];
+  if (playerRow.is_bot === 0 && nowMs - playerRow.last_collected_at > MAX_ACTIVE_ACCRUAL_WINDOW_MS) {
+    playerRow.last_collected_at = nowMs;
+    extraUpdates.push(
+      env.DB.prepare('UPDATE players SET last_collected_at = ?, updated_at = ? WHERE id = ?')
+        .bind(nowMs, nowMs, playerId),
+    );
+  }
+
+  // 2. Realistic Landlord Rent & Utilities Bill lifecycle (non-bot players only)
+  let unpaidBill: UtilityBill | null = null;
+  if (playerRow.is_bot === 0) {
+    if ((playerRow.unpaid_bill_total ?? 0) > 0 && playerRow.unpaid_bill_json) {
+      try {
+        unpaidBill = JSON.parse(playerRow.unpaid_bill_json) as UtilityBill;
+      } catch {
+        unpaidBill = computeUtilityBill(computed.hqLevel, mappedStations, nowMs);
+      }
+    } else if (playerRow.next_bill_due_at == null) {
+      const firstDue = nowMs + BILL_INTERVAL_MS;
+      playerRow.next_bill_due_at = firstDue;
+      extraUpdates.push(
+        env.DB.prepare('UPDATE players SET next_bill_due_at = ? WHERE id = ?')
+          .bind(firstDue, playerId),
+      );
+    } else if (nowMs >= playerRow.next_bill_due_at) {
+      unpaidBill = computeUtilityBill(computed.hqLevel, mappedStations, nowMs);
+      playerRow.unpaid_bill_total = unpaidBill.total;
+      playerRow.unpaid_bill_json = JSON.stringify(unpaidBill);
+      extraUpdates.push(
+        env.DB.prepare(
+          'UPDATE players SET unpaid_bill_total = ?, unpaid_bill_json = ?, updated_at = ? WHERE id = ?',
+        ).bind(unpaidBill.total, playerRow.unpaid_bill_json, nowMs, playerId),
+      );
+    }
+  }
+
+  if (extraUpdates.length > 0) {
+    await env.DB.batch(extraUpdates);
+  }
+
+  // When a customer fight OR unpaid landlord bill is active, passive income accrual pauses
+  const businessPaused = Boolean(activeFight || unpaidBill);
   const accrualCutoffMs = activeFight ? Math.min(nowMs, activeFight.starts_at) : nowMs;
-  const pendingCoins = computePendingCoins(
-    computed.coinsPerMin,
-    computed.registerCap,
-    new Date(playerRow.last_collected_at).toISOString(),
-    computed.isVipActive,
-    accrualCutoffMs,
-  );
+  const pendingCoins = unpaidBill
+    ? 0
+    : computePendingCoins(
+        computed.coinsPerMin,
+        computed.registerCap,
+        new Date(playerRow.last_collected_at).toISOString(),
+        computed.isVipActive,
+        accrualCutoffMs,
+      );
+
+  const nextBillDueAt =
+    playerRow.next_bill_due_at != null ? new Date(playerRow.next_bill_due_at).toISOString() : null;
 
   return {
     playerRow,
@@ -269,6 +325,8 @@ export async function loadAndAutoCompletePlayer(
     computed,
     pendingCoins,
     activeFight,
+    unpaidBill,
+    nextBillDueAt,
     businessPaused,
     nowMs,
   };
@@ -439,6 +497,8 @@ export async function buildGameStatePayload(
     computed: ctx.computed,
     pendingCoins: ctx.pendingCoins,
     activeEvent,
+    unpaidBill: ctx.unpaidBill,
+    nextBillDueAt: ctx.nextBillDueAt,
     businessPaused,
     serverTime: new Date(ctx.nowMs).toISOString(),
   };
