@@ -24,7 +24,7 @@ import type {
   PlayerProfile,
   StationType,
 } from '@shared/types';
-import { createStationVisual, gameAssets } from './assetLoader';
+import { createCharacterVisual, createStationVisual, gameAssets } from './assetLoader';
 import { CharacterManager } from './characterAgent';
 import {
   HALF_TILE_H,
@@ -404,6 +404,14 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
     // Floor Builder (16x16 Ahwa Mosaic + Cyber Neon + Locked Padlocks)
     // -------------------------------------------------------------------------
 
+    const waitingSeats: Array<{
+      container: Container;
+      baseY: number;
+      occupied: boolean;
+      phase: number;
+    }> = [];
+    let waitingSwapTimer = 0;
+
     const buildFloor = (bounds: GridBounds, neonTheme: boolean) => {
       floorLayer.removeChildren();
 
@@ -579,6 +587,64 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
       );
       cyberSign.position.set(cyberLabelPos.x, cyberLabelPos.y - 12);
       floorLayer.addChild(cyberSign);
+
+      // 8. Waiting Lounge Chairs & Animated Rotating Sitting Customers along entrance
+      waitingSeats.length = 0;
+      const waitY = Math.min(MAP_SIZE - 1, bounds.maxY + 1);
+      if (waitY < MAP_SIZE) {
+        const seatXs = [
+          midEntranceX - 4,
+          midEntranceX - 3,
+          midEntranceX - 2,
+          midEntranceX - 1,
+          midEntranceX + 2,
+          midEntranceX + 3,
+          midEntranceX + 4,
+          midEntranceX + 5,
+        ].filter((gx) => gx >= 1 && gx < MAP_SIZE - 1);
+
+        const chairGfx = new Graphics();
+        seatXs.forEach((gx, idx) => {
+          const isAhwaChair = gx <= AHWA_ZONE_MAX_X;
+          const pos = getFootprintCenterScreen(gx, waitY, 1, 1);
+
+          // Isometric chair seat + backrest
+          const seatColor = isAhwaChair ? 0x92400e : 0x1e293b;
+          const backColor = isAhwaChair ? 0x78350f : neonTheme ? 0x581c87 : 0x0f172a;
+          const trimColor = isAhwaChair ? 0xf59e0b : neonTheme ? 0xe879f9 : 0x22d3ee;
+
+          // Chair legs shadow
+          chairGfx.ellipse(pos.x, pos.y + 4, 11, 5).fill({ color: 0x020617, alpha: 0.35 });
+          // Chair seat cushion
+          chairGfx
+            .roundRect(pos.x - 9, pos.y - 5, 18, 9, 3)
+            .fill(seatColor)
+            .stroke({ width: 1.2, color: trimColor, alpha: 0.7 });
+          // Chair backrest
+          chairGfx
+            .roundRect(pos.x - 8, pos.y - 14, 16, 9, 2.5)
+            .fill(backColor)
+            .stroke({ width: 1.2, color: trimColor, alpha: 0.8 });
+
+          // Seated animated customer visual
+          const seatContainer = new Container();
+          seatContainer.position.set(pos.x, pos.y - 2);
+          const { container: charVis } = createCharacterVisual(
+            isAhwaChair ? 'char_customer_ahwa' : 'char_customer_gamer',
+          );
+          charVis.scale.set(0.72);
+          seatContainer.addChild(charVis);
+          floorLayer.addChild(seatContainer);
+
+          waitingSeats.push({
+            container: seatContainer,
+            baseY: pos.y - 2,
+            occupied: idx % 2 === 0,
+            phase: idx * 0.9,
+          });
+        });
+        floorLayer.addChildAt(chairGfx, Math.max(0, floorLayer.children.length - seatXs.length));
+      }
     };
 
     const createZonePill = (labelText: string, borderColor: number, textColor: number): Container => {
@@ -1664,6 +1730,49 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
         if (disposed) return;
         const dt = Math.min(ticker.deltaMS / 1000, 0.1);
         updateFrame(dt);
+
+        // Animate waiting-chair customers & rotate seats dynamically with crowd busyness
+        if (waitingSeats.length > 0) {
+          waitingSwapTimer += dt;
+          const p = propsRef.current;
+          const targetOccupied = p.rushModeActive
+            ? waitingSeats.length
+            : Math.min(
+                waitingSeats.length,
+                Math.max(2, Math.floor(p.stations.length / 2) + (p.activeEvent ? 2 : 0)),
+              );
+
+          if (waitingSwapTimer >= 3.8) {
+            waitingSwapTimer = 0;
+            const currentOccupied = waitingSeats.filter((s) => s.occupied).length;
+            if (currentOccupied < targetOccupied) {
+              const empty = waitingSeats.filter((s) => !s.occupied);
+              if (empty.length > 0) {
+                empty[Math.floor(Math.random() * empty.length)].occupied = true;
+              }
+            } else if (currentOccupied > targetOccupied) {
+              const full = waitingSeats.filter((s) => s.occupied);
+              if (full.length > 0) {
+                full[Math.floor(Math.random() * full.length)].occupied = false;
+              }
+            } else if (currentOccupied > 0 && currentOccupied < waitingSeats.length) {
+              // Swap one seated customer in and one new customer onto an empty chair
+              const full = waitingSeats.filter((s) => s.occupied);
+              const empty = waitingSeats.filter((s) => !s.occupied);
+              if (full.length > 0 && empty.length > 0) {
+                full[Math.floor(Math.random() * full.length)].occupied = false;
+                empty[Math.floor(Math.random() * empty.length)].occupied = true;
+              }
+            }
+          }
+
+          for (const seat of waitingSeats) {
+            seat.phase += dt * 3.2;
+            const targetAlpha = seat.occupied ? 1 : 0;
+            seat.container.alpha += (targetAlpha - seat.container.alpha) * Math.min(1, dt * 6);
+            seat.container.y = seat.baseY + Math.sin(seat.phase) * 1.4;
+          }
+        }
       });
     })();
 

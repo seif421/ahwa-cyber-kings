@@ -268,50 +268,6 @@ export const ActiveGameplayHud: React.FC<ActiveGameplayHudProps> = ({
             </div>
           )}
 
-          {/* Live Combo Badge */}
-          {showComboBadge && (
-            <div
-              key={orderCombo}
-              className={`min-w-[180px] max-w-[260px] rounded-2xl border-2 px-3 py-1.5 backdrop-blur-md animate-pop-in ${comboTierStyle}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <Flame
-                    className={`h-4 w-4 shrink-0 ${
-                      orderCombo >= 5
-                        ? 'text-fuchsia-300 animate-bounce'
-                        : 'text-amber-400 animate-pulse'
-                    }`}
-                  />
-                  <span className="text-xs sm:text-sm font-black text-white">
-                    سلسلة x{orderCombo}!
-                  </span>
-                </div>
-                <span className="text-[10px] font-extrabold text-amber-200/90 tabular-nums">
-                  {(comboRemainingMs / 1000).toFixed(1)}ث
-                </span>
-              </div>
-
-              {/* Combo Countdown Bar */}
-              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-900/80">
-                <div
-                  className={`h-full rounded-full transition-all duration-100 ${
-                    orderCombo >= 5
-                      ? 'bg-gradient-to-l from-fuchsia-400 via-amber-300 to-cyan-300'
-                      : 'bg-gradient-to-l from-amber-400 to-orange-500'
-                  }`}
-                  style={{ width: `${comboPct}%` }}
-                />
-              </div>
-
-              {orderCombo < 5 && (
-                <div className="mt-0.5 text-center text-[9px] font-bold text-amber-200/80">
-                  وصل لـ x5 عشان تاخد جوهرة هدية 💎
-                </div>
-              )}
-            </div>
-          )}
-
           {/* Floating Order Reward Pill */}
           {visibleFeedback && (
             <div
@@ -325,15 +281,8 @@ export const ActiveGameplayHud: React.FC<ActiveGameplayHudProps> = ({
                 {ORDER_META[visibleFeedback.orderType].labelAr}
               </span>
               <span className="text-amber-300 tabular-nums">
-                +{formatCompactNumber(visibleFeedback.rewardCoins)}
+                +{formatCompactNumber(visibleFeedback.rewardCoins)} ج
               </span>
-              <span className="text-cyan-300 tabular-nums">+{visibleFeedback.rewardXp} XP</span>
-              {visibleFeedback.rewardGems > 0 && (
-                <span className="inline-flex items-center gap-0.5 text-fuchsia-300 tabular-nums">
-                  +{visibleFeedback.rewardGems}
-                  <Gem className="h-3 w-3" />
-                </span>
-              )}
             </div>
           )}
         </div>
