@@ -75,12 +75,14 @@ export const PvpModal: React.FC = () => {
         strategy: payload.strategy,
         tacticalBonus: payload.tacticalBonus,
         tactics: payload.tactics,
+        playerLineup: payload.playerLineup,
+        stakeCoins: payload.stakeCoins,
       });
 
       pushToast(
         res.won
-          ? `انتصرت على ${activeTarget.username}! +${formatNumber(res.lootCoins)} جنيه 🏆`
-          : `خسرت الجولة قدام ${activeTarget.username} (${res.trophiesDelta} كأس)`,
+          ? `فوز على ${activeTarget.username}! +${formatNumber(res.lootCoins)} ج 🏆`
+          : `خسارة قدام ${activeTarget.username} — استرداد 50% + ${res.trophiesDelta} كأس`,
         res.won ? 'reward' : 'info',
       );
 

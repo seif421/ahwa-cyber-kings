@@ -1167,3 +1167,165 @@ export function isGridPlacementValid(
 
   return { valid: true };
 }
+
+// -----------------------------------------------------------------------------
+// 9. Deterministic "تحدي القهوة" PvP Duel Engine
+// -----------------------------------------------------------------------------
+
+export const DUEL_STYLE_META: Record<
+  import('./types').DuelStyle,
+  { labelAr: string; icon: string; beats: import('./types').DuelStyle; beatsLabelAr: string; colorClass: string }
+> = {
+  fast_serving: {
+    labelAr: 'خدمة سريعة',
+    icon: '⚡',
+    beats: 'heavy_orders',
+    beatsLabelAr: 'تهزم الطلبات التقيلة (×1.3)',
+    colorClass: 'text-cyan-300 bg-cyan-500/15 border-cyan-400/40',
+  },
+  heavy_orders: {
+    labelAr: 'طلبات تقيلة',
+    icon: '📦',
+    beats: 'shisha',
+    beatsLabelAr: 'تهزم الشيشة والمزاج (×1.3)',
+    colorClass: 'text-amber-300 bg-amber-500/15 border-amber-400/40',
+  },
+  shisha: {
+    labelAr: 'شيشة ومزاج',
+    icon: '💨',
+    beats: 'fast_serving',
+    beatsLabelAr: 'تهزم الخدمة السريعة (×1.3)',
+    colorClass: 'text-rose-300 bg-rose-500/15 border-rose-400/40',
+  },
+};
+
+const CHARACTER_DUEL_STATS: Record<
+  CharacterId,
+  { duelStyle: import('./types').DuelStyle; basePower: number }
+> = {
+  hanafy: { duelStyle: 'heavy_orders', basePower: 120 },
+  abdo_walaa: { duelStyle: 'shisha', basePower: 125 },
+  captain_tamer: { duelStyle: 'fast_serving', basePower: 130 },
+  belya: { duelStyle: 'fast_serving', basePower: 115 },
+  ostaz_sayed: { duelStyle: 'heavy_orders', basePower: 122 },
+  am_sayed: { duelStyle: 'shisha', basePower: 112 },
+  kareem_fifa: { duelStyle: 'fast_serving', basePower: 124 },
+  shady_fps: { duelStyle: 'fast_serving', basePower: 126 },
+  ahmed_shisha: { duelStyle: 'shisha', basePower: 120 },
+  mido_stream: { duelStyle: 'heavy_orders', basePower: 135 },
+  am_hosny: { duelStyle: 'heavy_orders', basePower: 118 },
+  zizo_billiard: { duelStyle: 'shisha', basePower: 116 },
+  youssef_vr: { duelStyle: 'fast_serving', basePower: 128 },
+};
+
+export function getDuelMatchupMultiplier(
+  myStyle: import('./types').DuelStyle,
+  rivalStyle: import('./types').DuelStyle,
+): number {
+  if (myStyle === rivalStyle) return 1.0;
+  if (DUEL_STYLE_META[myStyle].beats === rivalStyle) return 1.3;
+  return 0.7;
+}
+
+export function getCharacterDuelSlot(
+  characterId: CharacterId,
+  vibe: number,
+  esportsPower: number,
+  hqLevel: number,
+): import('./types').PvpLineupSlot {
+  const charCfg = CHARACTERS_CONFIG[characterId] ?? CHARACTERS_CONFIG.hanafy;
+  const duelMeta = CHARACTER_DUEL_STATS[characterId] ?? { duelStyle: 'heavy_orders', basePower: 115 };
+
+  const relevantStat =
+    duelMeta.duelStyle === 'fast_serving'
+      ? esportsPower
+      : duelMeta.duelStyle === 'shisha'
+        ? vibe
+        : Math.round((vibe + esportsPower) * 0.5);
+
+  const upgradeBonusPct = Math.min(250, Math.round(relevantStat * 0.35 + (hqLevel - 1) * 18));
+  const finalPower = Math.round(duelMeta.basePower * (1 + upgradeBonusPct / 100));
+
+  return {
+    characterId: charCfg.id,
+    nameAr: charCfg.nameAr,
+    spriteKey: charCfg.spriteKey,
+    duelStyle: duelMeta.duelStyle,
+    basePower: duelMeta.basePower,
+    upgradeBonusPct,
+    finalPower,
+  };
+}
+
+export function buildSnapshotLineup(
+  playerId: string,
+  vibe: number,
+  esportsPower: number,
+  hqLevel: number,
+): import('./types').PvpLineupSlot[] {
+  let hash = 0;
+  for (let i = 0; i < playerId.length; i++) {
+    hash = (hash * 31 + playerId.charCodeAt(i)) >>> 0;
+  }
+  const fastPool: CharacterId[] = ['captain_tamer', 'belya', 'kareem_fifa', 'shady_fps', 'youssef_vr'];
+  const heavyPool: CharacterId[] = ['hanafy', 'ostaz_sayed', 'mido_stream', 'am_hosny'];
+  const shishaPool: CharacterId[] = ['abdo_walaa', 'am_sayed', 'ahmed_shisha', 'zizo_billiard'];
+
+  const picks: CharacterId[] = [
+    fastPool[hash % fastPool.length],
+    heavyPool[(hash >>> 3) % heavyPool.length],
+    shishaPool[(hash >>> 6) % shishaPool.length],
+  ];
+
+  const rot = hash % 3;
+  const ordered = [picks[rot], picks[(rot + 1) % 3], picks[(rot + 2) % 3]];
+  return ordered.map((id) => getCharacterDuelSlot(id, vibe, esportsPower, hqLevel));
+}
+
+export function resolveDuelRound(
+  round: 1 | 2 | 3,
+  playerChar: import('./types').PvpLineupSlot,
+  rivalChar: import('./types').PvpLineupSlot,
+): import('./types').PvpDuelRoundBreakdown {
+  const playerMultiplier = getDuelMatchupMultiplier(playerChar.duelStyle, rivalChar.duelStyle);
+  const rivalMultiplier = getDuelMatchupMultiplier(rivalChar.duelStyle, playerChar.duelStyle);
+
+  const playerEffectivePower = Math.round(playerChar.finalPower * playerMultiplier);
+  const rivalEffectivePower = Math.round(rivalChar.finalPower * rivalMultiplier);
+
+  const winner: 'player' | 'rival' | 'draw' =
+    playerEffectivePower > rivalEffectivePower
+      ? 'player'
+      : rivalEffectivePower > playerEffectivePower
+        ? 'rival'
+        : 'draw';
+
+  const myStyleLabel = DUEL_STYLE_META[playerChar.duelStyle].labelAr;
+  const rivalStyleLabel = DUEL_STYLE_META[rivalChar.duelStyle].labelAr;
+
+  const multNote =
+    playerMultiplier === 1.3
+      ? `تفوق نوع (${myStyleLabel} ×1.3 ضد ${rivalStyleLabel} ×0.7)`
+      : playerMultiplier === 0.7
+        ? `تأخر نوع (${myStyleLabel} ×0.7 ضد ${rivalStyleLabel} ×1.3)`
+        : `نفس النوع (×1.0)`;
+
+  const reasonAr =
+    winner === 'player'
+      ? `${playerChar.nameAr} (${playerEffectivePower}) تغلب على ${rivalChar.nameAr} (${rivalEffectivePower}) — ${multNote}`
+      : winner === 'rival'
+        ? `${rivalChar.nameAr} (${rivalEffectivePower}) تغلب على ${playerChar.nameAr} (${playerEffectivePower}) — ${multNote}`
+        : `تعادل (${playerEffectivePower} ضد ${rivalEffectivePower}) — ${multNote}`;
+
+  return {
+    round,
+    playerChar,
+    rivalChar,
+    playerMultiplier,
+    rivalMultiplier,
+    playerEffectivePower,
+    rivalEffectivePower,
+    winner,
+    reasonAr,
+  };
+}

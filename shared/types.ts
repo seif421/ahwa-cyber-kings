@@ -583,6 +583,30 @@ export interface GemActionResponse {
 
 export type PvpRaidStrategy = 'balanced' | 'esports_rush' | 'ahwa_charm';
 
+export type DuelStyle = 'fast_serving' | 'heavy_orders' | 'shisha';
+
+export interface PvpLineupSlot {
+  characterId: CharacterId;
+  nameAr: string;
+  spriteKey: CharacterSpriteKey;
+  duelStyle: DuelStyle;
+  basePower: number;
+  upgradeBonusPct: number;
+  finalPower: number;
+}
+
+export interface PvpDuelRoundBreakdown {
+  round: 1 | 2 | 3;
+  playerChar: PvpLineupSlot;
+  rivalChar: PvpLineupSlot;
+  playerMultiplier: number;
+  rivalMultiplier: number;
+  playerEffectivePower: number;
+  rivalEffectivePower: number;
+  winner: 'player' | 'rival' | 'draw';
+  reasonAr: string;
+}
+
 export interface PvpTarget {
   playerId: string;
   username: string;
@@ -596,6 +620,9 @@ export interface PvpTarget {
   hasShield: boolean;
   vipGoldBadge: boolean;
   stationCount: number;
+  rank?: number;
+  stakeCoins?: number;
+  lineup?: PvpLineupSlot[];
 }
 
 export interface PvpTargetsResponse {
@@ -609,10 +636,12 @@ export interface PvpTargetsResponse {
 export interface PvpRaidRequest {
   targetPlayerId: string;
   strategy?: PvpRaidStrategy;
-  /** Optional tactical bonus from interactive 3-round showdown (server-clamped to -0.12 .. +0.18) */
   tacticalBonus?: number;
-  /** Optional 3 round tactics chosen by the player */
   tactics?: string[];
+  /** Ordered 3-character lineup chosen by the player for deterministic تحدي القهوة */
+  playerLineup?: CharacterId[];
+  /** Coin stake wagered on the duel */
+  stakeCoins?: number;
 }
 
 export interface PvpRaidResponse {
@@ -624,10 +653,11 @@ export interface PvpRaidResponse {
   lootCoins: number;
   trophiesDelta: number;
   summaryAr: string;
-  /** Actual tactical bonus applied server-side (-0.12 .. +0.18) */
   tacticalBonusApplied?: number;
-  /** Sanitized round tactics applied during the showdown */
   tacticsApplied?: string[];
+  stakeCoins?: number;
+  stakeReturned?: number;
+  rounds?: PvpDuelRoundBreakdown[];
   state: GameStatePayload;
 }
 

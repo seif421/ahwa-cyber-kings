@@ -357,32 +357,80 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
     // Camera Helpers
     // -------------------------------------------------------------------------
 
-    const centerCameraOnCafe = (width: number, height: number) => {
-      const mapCenter = gridToScreen(MAP_SIZE * 0.5, MAP_SIZE * 0.5);
-      // Showcase the expanded unlocked café floor cleanly on both desktop and mobile
+    const getMinZoom = (width: number, height: number): number => {
       const hqStation = propsRef.current.stations.find((s) => s.type === 'cafe_hq');
       const hqLevel = hqStation?.level ?? propsRef.current.player.hqLevel ?? 1;
-      const span = getStationLevelConfig('cafe_hq', hqLevel).unlockedGridSpan ?? 16;
+      const span = getStationLevelConfig('cafe_hq', hqLevel).unlockedGridSpan ?? 20;
+      const bounds = getUnlockedGridBounds(span);
+      const uTop = gridToScreen(bounds.minX, bounds.minY);
+      const uRight = gridToScreen(bounds.maxX + 1, bounds.minY);
+      const uBottom = gridToScreen(bounds.maxX + 1, bounds.maxY + 1);
+      const uLeft = gridToScreen(bounds.minX, bounds.maxY + 1);
+      const boxW = Math.max(1, uRight.x - uLeft.x + 80);
+      const boxH = Math.max(1, uBottom.y - uTop.y + 140);
       const isNarrow = width < 640;
-      const desiredSpanPx = (isNarrow ? Math.min(span, 11.5) : span + 1.2) * TILE_W;
-      const fitZoom = Math.min(width / desiredSpanPx, (height * 0.86) / (desiredSpanPx * 0.54));
-      camera.zoom = Math.max(isNarrow ? 0.56 : 0.68, Math.min(1.12, fitZoom));
-      camera.x = width * 0.5 - mapCenter.x * camera.zoom;
-      camera.y = height * 0.51 - mapCenter.y * camera.zoom;
+      const topInset = isNarrow ? 116 : 96;
+      const bottomInset = isNarrow ? 88 : 80;
+      const availW = Math.max(200, width - 16);
+      const availH = Math.max(200, height - topInset - bottomInset);
+      const fit = Math.min(availW / boxW, availH / boxH);
+      return Math.max(0.22, Math.min(0.65, fit * 0.82));
+    };
+
+    const centerCameraOnCafe = (width: number, height: number) => {
+      const hqStation = propsRef.current.stations.find((s) => s.type === 'cafe_hq');
+      const hqLevel = hqStation?.level ?? propsRef.current.player.hqLevel ?? 1;
+      const span = getStationLevelConfig('cafe_hq', hqLevel).unlockedGridSpan ?? 20;
+      const bounds = getUnlockedGridBounds(span);
+      const uTop = gridToScreen(bounds.minX, bounds.minY);
+      const uRight = gridToScreen(bounds.maxX + 1, bounds.minY);
+      const uBottom = gridToScreen(bounds.maxX + 1, bounds.maxY + 1);
+      const uLeft = gridToScreen(bounds.minX, bounds.maxY + 1);
+
+      const boxCenterX = (uLeft.x + uRight.x) * 0.5;
+      const boxCenterY = (uTop.y + uBottom.y) * 0.5;
+      const boxW = Math.max(1, uRight.x - uLeft.x + 80);
+      const boxH = Math.max(1, uBottom.y - uTop.y + 140);
+
+      const isNarrow = width < 640;
+      const topInset = isNarrow ? 116 : 96;
+      const bottomInset = isNarrow ? 88 : 80;
+      const availW = Math.max(200, width - 16);
+      const availH = Math.max(200, height - topInset - bottomInset);
+
+      const fitZoom = Math.min(availW / boxW, availH / boxH);
+      camera.zoom = Math.max(0.24, Math.min(1.25, fitZoom));
+      camera.x = width * 0.5 - boxCenterX * camera.zoom;
+      camera.y = topInset + availH * 0.5 - boxCenterY * camera.zoom;
       camera.initialized = true;
+      clampCamera(width, height);
       applyCameraTransform();
     };
 
     const clampCamera = (width: number, height: number) => {
-      const mapCenter = gridToScreen(MAP_SIZE * 0.5, MAP_SIZE * 0.5);
-      const maxOffsetX = (MAP_SIZE * HALF_TILE_W + 180) * camera.zoom;
-      const maxOffsetY = (MAP_SIZE * HALF_TILE_H + 200) * camera.zoom;
+      const topPt = gridToScreen(0, 0);
+      const rightPt = gridToScreen(MAP_SIZE, 0);
+      const bottomPt = gridToScreen(MAP_SIZE, MAP_SIZE);
+      const leftPt = gridToScreen(0, MAP_SIZE);
 
-      const targetCenterX = width * 0.5 - mapCenter.x * camera.zoom;
-      const targetCenterY = height * 0.5 - mapCenter.y * camera.zoom;
+      const mapW = (rightPt.x - leftPt.x) * camera.zoom;
+      const mapH = (bottomPt.y - topPt.y) * camera.zoom;
+      const mapCenterX = (leftPt.x + rightPt.x) * 0.5;
+      const mapCenterY = (topPt.y + bottomPt.y) * 0.5;
 
-      camera.x = Math.max(targetCenterX - maxOffsetX, Math.min(targetCenterX + maxOffsetX, camera.x));
-      camera.y = Math.max(targetCenterY - maxOffsetY, Math.min(targetCenterY + maxOffsetY, camera.y));
+      const isNarrow = width < 640;
+      const topInset = isNarrow ? 110 : 90;
+      const bottomInset = isNarrow ? 82 : 76;
+      const safeCenterY = topInset + Math.max(160, height - topInset - bottomInset) * 0.5;
+
+      const maxPanX = Math.max(40, mapW * 0.48);
+      const maxPanY = Math.max(40, mapH * 0.48);
+
+      const centerX = width * 0.5 - mapCenterX * camera.zoom;
+      const centerY = safeCenterY - mapCenterY * camera.zoom;
+
+      camera.x = Math.max(centerX - maxPanX, Math.min(centerX + maxPanX, camera.x));
+      camera.y = Math.max(centerY - maxPanY, Math.min(centerY + maxPanY, camera.y));
     };
 
     const applyCameraTransform = () => {
@@ -1685,7 +1733,8 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
         y: (sy - camera.y) / camera.zoom,
       };
       const zoomFactor = e.deltaY < 0 ? 1.1 : 0.91;
-      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, camera.zoom * zoomFactor));
+      const dynMinZoom = Math.min(MIN_ZOOM, getMinZoom(app.screen.width, app.screen.height));
+      const nextZoom = Math.max(dynMinZoom, Math.min(MAX_ZOOM, camera.zoom * zoomFactor));
       camera.zoom = nextZoom;
       camera.x = sx - beforeWorld.x * nextZoom;
       camera.y = sy - beforeWorld.y * nextZoom;
@@ -1705,12 +1754,7 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
 
     const onResize = () => {
       if (!initialized || disposed) return;
-      if (!camera.initialized) {
-        centerCameraOnCafe(app.screen.width, app.screen.height);
-      } else {
-        clampCamera(app.screen.width, app.screen.height);
-        applyCameraTransform();
-      }
+      centerCameraOnCafe(app.screen.width, app.screen.height);
     };
 
     // -------------------------------------------------------------------------

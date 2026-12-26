@@ -163,16 +163,16 @@ export const TopHud: React.FC = () => {
         </div>
 
         {/* Row 2: Main Resources (Coins + Quick Collect, Gems, Builders) */}
-        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1 sm:gap-1.5 max-w-full">
           {/* Coins + Quick Collect */}
-          <div className="glass-panel flex items-center gap-2 rounded-2xl border border-amber-400/40 px-2.5 py-1.5 shadow-md">
-            <div className="flex items-center gap-1.5">
-              <Coins className="h-4 w-4 text-amber-400 shrink-0" />
+          <div className="glass-panel flex items-center gap-1.5 sm:gap-2 rounded-2xl border border-amber-400/40 px-2 sm:px-2.5 py-1 sm:py-1.5 shadow-md shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5">
+              <Coins className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-amber-400 shrink-0" />
               <div className="leading-none">
-                <div className="text-xs sm:text-sm font-black text-amber-200 tabular-nums">
+                <div className="text-[11px] sm:text-sm font-black text-amber-200 tabular-nums">
                   {formatCompactNumber(player.coins)}
                 </div>
-                <div className="text-[9px] font-bold text-amber-400/80">جنيه</div>
+                <div className="text-[8px] sm:text-[9px] font-bold text-amber-400/80">جنيه</div>
               </div>
             </div>
 
@@ -181,11 +181,11 @@ export const TopHud: React.FC = () => {
                 type="button"
                 onClick={() => void collectCoins()}
                 disabled={busyAction === 'collect'}
-                className="clash-btn-emerald relative overflow-hidden rounded-xl px-2.5 py-1 text-[11px] font-black text-slate-950 flex items-center gap-1 animate-pulse hover:animate-none disabled:opacity-60"
+                className="clash-btn-emerald relative overflow-hidden rounded-xl px-2 py-1 text-[10px] sm:text-[11px] font-black text-slate-950 flex items-center gap-1 animate-pulse hover:animate-none disabled:opacity-60"
               >
                 <span>تحصيل</span>
                 <span className="tabular-nums">+{formatCompactNumber(pendingCoins)}</span>
-                {registerPct >= 95 && <span className="text-[9px]">(مليان!)</span>}
+                {registerPct >= 95 && <span className="hidden sm:inline text-[9px]">(مليان!)</span>}
               </button>
             )}
           </div>
@@ -194,40 +194,37 @@ export const TopHud: React.FC = () => {
           <button
             type="button"
             onClick={() => openModal('shop')}
-            className="glass-panel flex items-center gap-1.5 rounded-2xl border border-fuchsia-400/40 px-2.5 py-1.5 shadow-md hover:border-fuchsia-300 active:scale-95 transition"
+            className="glass-panel flex items-center gap-1 sm:gap-1.5 rounded-2xl border border-fuchsia-400/40 px-2 sm:px-2.5 py-1 sm:py-1.5 shadow-md hover:border-fuchsia-300 active:scale-95 transition shrink-0"
           >
-            <Gem className="h-4 w-4 text-fuchsia-400 shrink-0" />
-            <span className="text-xs sm:text-sm font-black text-fuchsia-100 tabular-nums">
+            <Gem className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-fuchsia-400 shrink-0" />
+            <span className="text-[11px] sm:text-sm font-black text-fuchsia-100 tabular-nums">
               {formatCompactNumber(player.gems)}
             </span>
-            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-fuchsia-500/80 text-white">
-              <Plus className="h-3 w-3" />
+            <span className="flex h-3.5 w-3.5 sm:h-4 sm:w-4 items-center justify-center rounded-full bg-fuchsia-500/80 text-white">
+              <Plus className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
             </span>
           </button>
 
           {/* Builders */}
           <div
             title="الصنايعية المتاحين للبناء والتطوير"
-            className="glass-panel flex items-center gap-1.5 rounded-2xl border border-orange-400/35 px-2.5 py-1.5 shadow-md"
+            className="glass-panel flex items-center gap-1 rounded-2xl border border-orange-400/35 px-2 sm:px-2.5 py-1 sm:py-1.5 shadow-md shrink-0"
           >
-            <Hammer className="h-3.5 w-3.5 text-orange-300 shrink-0" />
-            <span className="text-xs font-black text-orange-100 tabular-nums">
+            <Hammer className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-orange-300 shrink-0" />
+            <span className="text-[11px] sm:text-xs font-black text-orange-100 tabular-nums">
               {computed.builderSlots - computed.activeBuildersUsed}/{computed.builderSlots}
-            </span>
-            <span className="hidden xs:inline text-[10px] font-bold text-orange-300/80">
-              صنايعي
             </span>
           </div>
 
           {/* Trophies, Vibe & Esports Power compact stats */}
-          <div className="glass-panel flex items-center gap-2.5 rounded-2xl border border-slate-700/70 px-2.5 py-1.5 text-[11px] font-extrabold shadow-md">
-            <span className="flex items-center gap-1 text-yellow-300" title="الكؤوس">
-              <Trophy className="h-3.5 w-3.5 shrink-0" />
+          <div className="glass-panel flex items-center gap-1.5 sm:gap-2.5 rounded-2xl border border-slate-700/70 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[10px] sm:text-[11px] font-extrabold shadow-md shrink-0">
+            <span className="flex items-center gap-0.5 sm:gap-1 text-yellow-300" title="الكؤوس">
+              <Trophy className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
               <span className="tabular-nums">{formatCompactNumber(player.trophies)}</span>
             </span>
             <span className="h-3 w-px bg-slate-700" />
-            <span className="flex items-center gap-1 text-amber-300" title="مزاج القهوة">
-              <Flame className="h-3.5 w-3.5 shrink-0" />
+            <span className="flex items-center gap-0.5 sm:gap-1 text-amber-300" title="مزاج القهوة">
+              <Flame className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
               <span className="tabular-nums">{formatCompactNumber(computed.vibe)}</span>
             </span>
             <span className="h-3 w-px bg-slate-700" />

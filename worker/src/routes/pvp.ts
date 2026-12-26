@@ -5,12 +5,20 @@
 //   GET  /api/leaderboard
 // =============================================================================
 
-import { PVP_CONFIG } from '@shared/gameConfig';
+import {
+  buildSnapshotLineup,
+  CHARACTERS_CONFIG,
+  getCharacterDuelSlot,
+  PVP_CONFIG,
+  resolveDuelRound,
+} from '@shared/gameConfig';
 import type {
+  CharacterId,
   GovernorateId,
   LeaderboardGovernorateEntry,
   LeaderboardPlayerEntry,
   LeaderboardResponse,
+  PvpDuelRoundBreakdown,
   PvpRaidRequest,
   PvpRaidResponse,
   PvpRaidStrategy,
@@ -114,13 +122,16 @@ pvpRoutes.get('/targets', async (c) => {
 
   const rows = unshieldedRes.results ?? [];
 
-  const targets: PvpTarget[] = rows.map((r) => {
+  const targets: PvpTarget[] = rows.map((r, idx) => {
     const hqLevel = Math.max(1, Math.min(5, r.hq_level)) as StationLevel;
     const totalPower = Math.round(r.esports_power * 1.2 + r.vibe * 0.6 + hqLevel * 25);
-    const estimatedLootCoins = Math.min(
-      PVP_CONFIG.maxLootCoins,
-      Math.max(PVP_CONFIG.minLootCoins, Math.floor(r.coins * 0.2)),
-    );
+    const stakeCoins = hqLevel * 3_000;
+    const rankBonus =
+      r.trophies > synced.playerRow.trophies
+        ? Math.round((r.trophies - synced.playerRow.trophies) * 40)
+        : 0;
+    const estimatedLootCoins = stakeCoins + rankBonus;
+    const lineup = buildSnapshotLineup(r.id, r.vibe, r.esports_power, hqLevel);
     return {
       playerId: r.id,
       username: r.username,
@@ -134,6 +145,9 @@ pvpRoutes.get('/targets', async (c) => {
       hasShield: Boolean(r.shield_until && r.shield_until > nowMs),
       vipGoldBadge: r.vip_badge === 1,
       stationCount: r.station_count,
+      rank: idx + 1,
+      stakeCoins,
+      lineup,
     };
   });
 
@@ -251,103 +265,97 @@ pvpRoutes.post('/raid', async (c) => {
     );
   }
 
-  // Server-authoritative 3-round battle calculation
-  const atkBase = computeStrategyScore(
-    attackerCtx.computed.esportsPower,
-    attackerCtx.computed.vibe,
-    attackerCtx.computed.hqLevel,
-    strategy,
+  // Deterministic 3-round "تحدي القهوة" lineup duel (zero hidden randomness)
+  const rawLineup = Array.isArray(body.playerLineup) ? body.playerLineup : [];
+  const defaultLineup: CharacterId[] = ['hanafy', 'captain_tamer', 'abdo_walaa'];
+  const sanitizedLineup: CharacterId[] = [0, 1, 2].map((i) => {
+    const candidate = rawLineup[i] as CharacterId | undefined;
+    return candidate && CHARACTERS_CONFIG[candidate] ? candidate : defaultLineup[i];
+  });
+
+  const defaultStake = defenderCtx.computed.hqLevel * 3_000;
+  const stakeCoins =
+    typeof body.stakeCoins === 'number' && Number.isFinite(body.stakeCoins)
+      ? Math.max(1_000, Math.min(50_000, Math.floor(body.stakeCoins)))
+      : defaultStake;
+
+  if (attackerCtx.playerRow.coins < stakeCoins) {
+    return c.json(
+      {
+        ok: false as const,
+        error: 'Insufficient coins for duel stake',
+        code: 'INSUFFICIENT_COINS',
+        messageAr: `محتاج ${stakeCoins.toLocaleString('ar-EG')} جنيه لرهان التحدي.`,
+      },
+      400,
+    );
+  }
+
+  const playerSlots = sanitizedLineup.map((id) =>
+    getCharacterDuelSlot(
+      id,
+      attackerCtx.computed.vibe,
+      attackerCtx.computed.esportsPower,
+      attackerCtx.computed.hqLevel,
+    ),
   );
-  const defBase = computeStrategyScore(
-    defenderCtx.computed.esportsPower,
+  const rivalSlots = buildSnapshotLineup(
+    defenderCtx.playerRow.id,
     defenderCtx.computed.vibe,
+    defenderCtx.computed.esportsPower,
     defenderCtx.computed.hqLevel,
-    'balanced',
   );
 
-  const tacticalMult = 1 + tacticalBonusApplied;
+  const rounds: PvpDuelRoundBreakdown[] = [
+    resolveDuelRound(1, playerSlots[0], rivalSlots[0]),
+    resolveDuelRound(2, playerSlots[1], rivalSlots[1]),
+    resolveDuelRound(3, playerSlots[2], rivalSlots[2]),
+  ];
 
-  // Round 1: Esports PC & PS5 Showdown
-  const r1Atk = Math.round((attackerCtx.computed.esportsPower + 20) * tacticalMult * randomFactor(0.9, 1.12));
-  const r1Def = Math.round((defenderCtx.computed.esportsPower + 20) * randomFactor(0.9, 1.12));
-  const r1Won = r1Atk >= r1Def;
+  const roundsWon = rounds.filter((r) => r.winner === 'player').length;
+  const roundsLost = rounds.filter((r) => r.winner === 'rival').length;
+  const attackerPower = rounds.reduce((sum, r) => sum + r.playerEffectivePower, 0);
+  const defenderPower = rounds.reduce((sum, r) => sum + r.rivalEffectivePower, 0);
+  const won = roundsWon > roundsLost || (roundsWon === roundsLost && attackerPower >= defenderPower);
 
-  // Round 2: Ahwa Vibe & Shisha Crowd Buff
-  const r2Atk = Math.round((attackerCtx.computed.vibe + 15) * tacticalMult * randomFactor(0.9, 1.12));
-  const r2Def = Math.round((defenderCtx.computed.vibe + 15) * randomFactor(0.9, 1.12));
-  const r2Won = r2Atk >= r2Def;
-
-  // Round 3: Final Clutch (Combined Power + Strategy + Fair RNG)
-  const r3Atk = Math.round(atkBase * tacticalMult * randomFactor(0.92, 1.10));
-  const r3Def = Math.round(defBase * randomFactor(0.92, 1.10));
-  const r3Won = r3Atk >= r3Def;
-
-  const roundsWon = (r1Won ? 1 : 0) + (r2Won ? 1 : 0) + (r3Won ? 1 : 0);
-  const attackerPower = Math.round(atkBase * tacticalMult * randomFactor(0.95, 1.05));
-  const defenderPower = Math.round(defBase * randomFactor(0.95, 1.05));
-  const won = roundsWon >= 2;
-
-  // Compute loot & trophies
+  // Fair coin stakes & rank-scaled rewards (losing returns 50% of stake + 2 cups)
   let lootCoins = 0;
+  let coinDelta = 0;
+  let stakeReturned = 0;
   let trophiesDelta = 0;
   let defenderCoinsLoss = 0;
   let defenderTrophyDelta = 0;
   let defenderNewShieldUntil: number | null = defenderCtx.playerRow.shield_until;
 
+  const trophyDiff = defenderCtx.playerRow.trophies - attackerCtx.playerRow.trophies;
+  const rankBonus = trophyDiff > 0 ? Math.round(trophyDiff * 40) : 0;
+
   if (won) {
-    const raidablePool = defenderCtx.playerRow.coins + defenderCtx.pendingCoins;
-    lootCoins = Math.min(
-      PVP_CONFIG.maxLootCoins,
-      Math.max(PVP_CONFIG.minLootCoins, Math.floor(raidablePool * 0.2)),
-    );
-    const trophyDiff = defenderCtx.playerRow.trophies - attackerCtx.playerRow.trophies;
-    trophiesDelta = Math.max(
-      10,
-      Math.min(40, PVP_CONFIG.winTrophiesBase + Math.round(trophyDiff / 25)),
-    );
-    defenderTrophyDelta = -Math.floor(trophiesDelta * 0.5);
+    lootCoins = stakeCoins + rankBonus;
+    coinDelta = lootCoins;
+    stakeReturned = stakeCoins;
+    trophiesDelta = Math.max(12, Math.min(28, 14 + Math.round(Math.max(0, trophyDiff) / 25)));
+    defenderTrophyDelta = 0;
 
     if (defenderCtx.playerRow.is_bot === 0) {
-      defenderCoinsLoss = Math.min(defenderCtx.playerRow.coins, lootCoins);
       defenderNewShieldUntil = nowMs + PVP_CONFIG.shieldDurationAfterLossSec * 1000;
     } else {
-      // Short 5-minute shield for NPC cafés so players see varied targets while keeping NPCs healthy
-      defenderCoinsLoss = 0;
       defenderNewShieldUntil = nowMs + 300_000;
     }
   } else {
     lootCoins = 0;
-    const trophyDiff = attackerCtx.playerRow.trophies - defenderCtx.playerRow.trophies;
-    trophiesDelta = Math.max(
-      -25,
-      Math.min(-5, PVP_CONFIG.lossTrophiesBase - Math.round(Math.max(0, trophyDiff) / 40)),
-    );
-    defenderTrophyDelta = 8;
+    stakeReturned = Math.floor(stakeCoins * 0.5);
+    coinDelta = -(stakeCoins - stakeReturned);
+    trophiesDelta = 2;
+    defenderTrophyDelta = 4;
   }
 
   const defName = defenderCtx.playerRow.username;
-  const strategyLabelAr =
-    strategy === 'esports_rush'
-      ? 'هجوم فريمات (Esports Rush)'
-      : strategy === 'ahwa_charm'
-        ? 'سحر القهوة والمزاج (Ahwa Charm)'
-        : 'خطة متوازنة';
-
-  const tacticalPct = Math.round(tacticalBonusApplied * 100);
-  const tacticalSummaryLine =
-    tacticalPct !== 0
-      ? `🎯 تأثير قراراتك التكتيكية: ${tacticalPct > 0 ? `+${tacticalPct}%` : `${tacticalPct}%`} قوة إضافية في الجولات`
-      : null;
-
   const summaryLines = [
-    `⚔️ خطة التحدي: ${strategyLabelAr} ضد "${defName}"`,
-    ...(tacticalSummaryLine ? [tacticalSummaryLine] : []),
-    `🖥️ الجولة 1 (تحدي الأجهزة والفريمات): ${r1Won ? 'فوز فريقك!' : `تقدم ${defName}`} (${r1Atk} مقابل ${r1Def})`,
-    `☕ الجولة 2 (مزاج القهوة والجمهور): ${r2Won ? 'جمهورك ولّع المكان!' : `تفوق ${defName}`} (${r2Atk} مقابل ${r2Def})`,
-    `🏆 الجولة 3 (الجولة الحاسمة): ${r3Won ? 'كلتش عالمي لفريقك!' : `حسمها ${defName}`} (${r3Atk} مقابل ${r3Def})`,
+    ...rounds.map((r) => `جولة ${r.round}: ${r.reasonAr}`),
     won
-      ? `🎉 انتصار ساحق (${roundsWon}/3)! كسبت ${lootCoins} جنيه و +${trophiesDelta} كأس!`
-      : `😤 هزيمة شريفة (${roundsWon}/3)! طوّر أجهزة السايبر والقهوة وارجع للانتقام (${trophiesDelta} كأس).`,
+      ? `فوز (${roundsWon}-${roundsLost}) ضد ${defName}: +${lootCoins} ج و +${trophiesDelta} كأس`
+      : `خسارة (${roundsWon}-${roundsLost}) ضد ${defName}: استرداد ${stakeReturned} ج و +${trophiesDelta} كأس`,
   ];
   const summaryAr = summaryLines.join('\n');
 
@@ -361,7 +369,7 @@ pvpRoutes.post('/raid', async (c) => {
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
       `UPDATE players
-       SET coins = coins + ?,
+       SET coins = MAX(0, coins + ?),
            trophies = MAX(0, trophies + ?),
            xp = xp + ?,
            total_raids_won = total_raids_won + ?,
@@ -373,7 +381,7 @@ pvpRoutes.post('/raid', async (c) => {
            updated_at = ?
        WHERE id = ? AND state_version = ?`,
     ).bind(
-      lootCoins,
+      coinDelta,
       trophiesDelta,
       won ? 40 : 15,
       won ? 1 : 0,
@@ -449,6 +457,9 @@ pvpRoutes.post('/raid', async (c) => {
     summaryAr,
     tacticalBonusApplied,
     ...(tacticsApplied.length > 0 ? { tacticsApplied } : {}),
+    stakeCoins,
+    stakeReturned,
+    rounds,
     state,
   };
   return c.json(response, 200);

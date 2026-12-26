@@ -1,24 +1,37 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+  ArrowLeftRight,
+  CheckCircle2,
   Coins,
-  Flame,
   Shield,
-  Sparkles,
+  Swords,
   Trophy,
+  XCircle,
 } from 'lucide-react';
-import { GOVERNORATES_MAP } from '@shared/gameConfig';
+import {
+  buildSnapshotLineup,
+  CHARACTER_LIST,
+  DUEL_STYLE_META,
+  getCharacterDuelSlot,
+  GOVERNORATES_MAP,
+  resolveDuelRound,
+} from '@shared/gameConfig';
 import type {
+  CharacterId,
   GovernorateId,
   PvpRaidResponse,
   PvpRaidStrategy,
   PvpTarget,
 } from '@shared/types';
 import { formatNumber } from '../utils/format';
+import { SpriteImage } from './SpriteImage';
 
 export interface PvpBattleResolutionPayload {
   strategy: PvpRaidStrategy;
   tacticalBonus: number;
   tactics: string[];
+  playerLineup: CharacterId[];
+  stakeCoins: number;
 }
 
 interface PvpBattleArenaProps {
@@ -26,6 +39,7 @@ interface PvpBattleArenaProps {
   playerPower: number;
   playerVibe: number;
   playerEsports: number;
+  playerHqLevel?: number;
   playerGovernorate?: GovernorateId;
   target: PvpTarget;
   onResolveBattle: (payload: PvpBattleResolutionPayload) => Promise<PvpRaidResponse>;
@@ -34,69 +48,11 @@ interface PvpBattleArenaProps {
   onReturnToCafe: () => void;
 }
 
-interface PromoCampaign {
-  id: string;
-  labelAr: string;
-  tagAr: string;
-  icon: string;
-  cooldownMs: number;
-  minPull: number;
-  maxPull: number;
-  counters?: string;
-  accent: string;
-}
-
-const MATCH_DURATION_SEC = 20;
-
-const PROMO_CAMPAIGNS: PromoCampaign[] = [
-  {
-    id: 'ahwa_night',
-    labelAr: 'ليلة القهوة',
-    tagAr: 'شاي ومزاج',
-    icon: '☕',
-    cooldownMs: 2500,
-    minPull: 2,
-    maxPull: 5,
-    counters: 'cyber_cup',
-    accent: 'from-amber-500/25 to-slate-900 border-amber-400/50',
-  },
-  {
-    id: 'cyber_cup',
-    labelAr: 'بطولة السايبر',
-    tagAr: 'تحدي PS5',
-    icon: '🎮',
-    cooldownMs: 3000,
-    minPull: 2,
-    maxPull: 6,
-    counters: 'shisha_vip',
-    accent: 'from-cyan-500/25 to-slate-900 border-cyan-400/50',
-  },
-  {
-    id: 'shisha_vip',
-    labelAr: 'قعدة تفاحتين',
-    tagAr: 'جلسة VIP',
-    icon: '💨',
-    cooldownMs: 3200,
-    minPull: 3,
-    maxPull: 6,
-    counters: 'ahwa_night',
-    accent: 'from-rose-500/25 to-slate-900 border-rose-400/50',
-  },
-  {
-    id: 'muallem_flash',
-    labelAr: 'عرض المعلم',
-    tagAr: 'خصم مفاجئ',
-    icon: '🔥',
-    cooldownMs: 5500,
-    minPull: 4,
-    maxPull: 8,
-    accent: 'from-fuchsia-500/25 to-slate-900 border-fuchsia-400/50',
-  },
-];
-
 export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
   playerName,
-  playerPower,
+  playerVibe,
+  playerEsports,
+  playerHqLevel = 1,
   playerGovernorate,
   target,
   onResolveBattle,
@@ -104,315 +60,409 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
   onReturnToLobby,
   onReturnToCafe,
 }) => {
-  const [phase, setPhase] = useState<'playing' | 'resolving' | 'result' | 'error'>('playing');
-  const [timeLeft, setTimeLeft] = useState<number>(MATCH_DURATION_SEC);
-  const [cooldowns, setCooldowns] = useState<Record<string, number>>({});
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [activePlayerOffer, setActivePlayerOffer] = useState<PromoCampaign | null>(null);
-  const [activeRivalOffer, setActiveRivalOffer] = useState<PromoCampaign | null>(null);
-  const [finalScores, setFinalScores] = useState<{ player: number; rival: number }>({
-    player: 0,
-    rival: 0,
-  });
+  const [phase, setPhase] = useState<'lineup' | 'resolving' | 'result' | 'error'>('lineup');
+  const [selectedLineup, setSelectedLineup] = useState<[CharacterId, CharacterId, CharacterId]>([
+    'hanafy',
+    'captain_tamer',
+    'abdo_walaa',
+  ]);
+  const [activeSlotIdx, setActiveSlotIdx] = useState<0 | 1 | 2>(0);
   const [raidResult, setRaidResult] = useState<PvpRaidResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const playerFansRef = useRef(0);
-  const rivalFansRef = useRef(0);
-  const activeRivalIdRef = useRef<string | null>(null);
-  const usedTacticsRef = useRef<string[]>([]);
-  const resolvedOnceRef = useRef(false);
-
-  const onResolveRef = useRef(onResolveBattle);
-  const onFinishedRef = useRef(onBattleFinished);
-  onResolveRef.current = onResolveBattle;
-  onFinishedRef.current = onBattleFinished;
 
   const playerGovName = playerGovernorate
     ? GOVERNORATES_MAP[playerGovernorate]?.nameAr ?? ''
     : '';
   const rivalGovName = GOVERNORATES_MAP[target.governorate]?.nameAr ?? '';
+  const stakeCoins = target.stakeCoins ?? target.hqLevel * 3_000;
 
-  const finishMatch = useCallback(async () => {
-    if (resolvedOnceRef.current) return;
-    resolvedOnceRef.current = true;
+  // Opponent's snapshot 3-character lineup (visible BEFORE committing)
+  const rivalLineup = useMemo(() => {
+    if (target.lineup && target.lineup.length === 3) return target.lineup;
+    return buildSnapshotLineup(target.playerId, target.vibe, target.esportsPower, target.hqLevel);
+  }, [target]);
+
+  // All available characters for the player with their exact deterministic power
+  const rosterSlots = useMemo(
+    () =>
+      CHARACTER_LIST.map((c) =>
+        getCharacterDuelSlot(c.id, playerVibe, playerEsports, playerHqLevel),
+      ),
+    [playerVibe, playerEsports, playerHqLevel],
+  );
+
+  // Player's currently selected 3 slots
+  const playerSlots = useMemo(
+    () =>
+      selectedLineup.map((id) =>
+        getCharacterDuelSlot(id, playerVibe, playerEsports, playerHqLevel),
+      ),
+    [selectedLineup, playerVibe, playerEsports, playerHqLevel],
+  );
+
+  // Live deterministic 3-round preview BEFORE committing!
+  const previewRounds = useMemo(
+    () => [
+      resolveDuelRound(1, playerSlots[0], rivalLineup[0]),
+      resolveDuelRound(2, playerSlots[1], rivalLineup[1]),
+      resolveDuelRound(3, playerSlots[2], rivalLineup[2]),
+    ],
+    [playerSlots, rivalLineup],
+  );
+
+  const predictedWins = previewRounds.filter((r) => r.winner === 'player').length;
+  const predictedLosses = previewRounds.filter((r) => r.winner === 'rival').length;
+  const predictedMyTotal = previewRounds.reduce((s, r) => s + r.playerEffectivePower, 0);
+  const predictedRivalTotal = previewRounds.reduce((s, r) => s + r.rivalEffectivePower, 0);
+  const predictedWin =
+    predictedWins > predictedLosses ||
+    (predictedWins === predictedLosses && predictedMyTotal >= predictedRivalTotal);
+
+  const handlePickCharacter = (charId: CharacterId) => {
+    setSelectedLineup((prev) => {
+      const next: [CharacterId, CharacterId, CharacterId] = [...prev];
+      const existingIdx = next.indexOf(charId);
+      if (existingIdx !== -1 && existingIdx !== activeSlotIdx) {
+        // Swap positions if already in lineup
+        next[existingIdx] = next[activeSlotIdx];
+      }
+      next[activeSlotIdx] = charId;
+      return next;
+    });
+  };
+
+  const handleSwapSlots = (a: 0 | 1 | 2, b: 0 | 1 | 2) => {
+    setSelectedLineup((prev) => {
+      const next: [CharacterId, CharacterId, CharacterId] = [...prev];
+      const tmp = next[a];
+      next[a] = next[b];
+      next[b] = tmp;
+      return next;
+    });
+  };
+
+  const handleCommitDuel = async () => {
+    if (phase !== 'lineup') return;
     setPhase('resolving');
-
-    const pFans = playerFansRef.current;
-    const rFans = rivalFansRef.current;
-    setFinalScores({ player: pFans, rival: rFans });
-
-    const diff = pFans - rFans;
-    const tacticalBonus = Math.max(-12, Math.min(25, Math.round(diff * 1.5)));
-
+    setErrorMsg(null);
     try {
-      const res = await onResolveRef.current({
+      const res = await onResolveBattle({
         strategy: 'balanced',
-        tacticalBonus,
-        tactics: usedTacticsRef.current.slice(-6),
+        tacticalBonus: 0,
+        tactics: selectedLineup,
+        playerLineup: [...selectedLineup],
+        stakeCoins,
       });
       setRaidResult(res);
       setPhase('result');
-      onFinishedRef.current?.();
+      onBattleFinished?.();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'تعذر إتمام التحدي');
       setPhase('error');
     }
-  }, []);
-
-  // Stable 100ms clock for cooldown progress bars
-  useEffect(() => {
-    if (phase !== 'playing') return;
-    const t = window.setInterval(() => setNowMs(Date.now()), 100);
-    return () => window.clearInterval(t);
-  }, [phase]);
-
-  // Stable 1-second match countdown (never resets on parent re-renders)
-  useEffect(() => {
-    if (phase !== 'playing') return;
-    const endAt = Date.now() + MATCH_DURATION_SEC * 1000;
-    const t = window.setInterval(() => {
-      const rem = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
-      setTimeLeft(rem);
-      if (rem <= 0) {
-        window.clearInterval(t);
-        void finishMatch();
-      }
-    }, 250);
-    return () => window.clearInterval(t);
-  }, [phase, finishMatch]);
-
-  // Rival AI promo launches (hidden score, visible rival active offer)
-  useEffect(() => {
-    if (phase !== 'playing') return;
-    const powerRatio = target.totalPower / Math.max(1, playerPower);
-    const intervalMs = Math.max(
-      2000,
-      Math.min(3400, Math.round(2700 / Math.max(0.75, Math.min(1.35, powerRatio)))),
-    );
-    const t = window.setInterval(() => {
-      const pick = PROMO_CAMPAIGNS[Math.floor(Math.random() * PROMO_CAMPAIGNS.length)];
-      activeRivalIdRef.current = pick.id;
-      setActiveRivalOffer(pick);
-      const gain =
-        pick.minPull + Math.floor(Math.random() * (pick.maxPull - pick.minPull + 1));
-      rivalFansRef.current += gain;
-    }, intervalMs);
-    return () => window.clearInterval(t);
-  }, [phase, target.totalPower, playerPower]);
-
-  const handleLaunchCampaign = (campaign: PromoCampaign) => {
-    if (phase !== 'playing') return;
-    const now = Date.now();
-    if ((cooldowns[campaign.id] ?? 0) > now) return;
-
-    setCooldowns((prev) => ({ ...prev, [campaign.id]: now + campaign.cooldownMs }));
-    setActivePlayerOffer(campaign);
-    usedTacticsRef.current.push(campaign.id);
-
-    let gain =
-      campaign.minPull + Math.floor(Math.random() * (campaign.maxPull - campaign.minPull + 1));
-    // Hidden counter bonus when countering rival's active campaign
-    if (campaign.counters && activeRivalIdRef.current === campaign.counters) {
-      gain += 3;
-    }
-    playerFansRef.current += gain;
   };
-
-  const timerPct = Math.max(0, Math.min(100, (timeLeft / MATCH_DURATION_SEC) * 100));
 
   return (
     <div className="space-y-3">
-      {/* Clean Header: Matchup + Countdown Bar (Score hidden until end!) */}
-      <div className="rounded-2xl border border-white/10 bg-slate-950/90 p-3.5 shadow-xl">
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+      {/* Matchup Header */}
+      <div className="rounded-2xl border border-white/10 bg-slate-950/90 p-3 shadow-lg">
+        <div className="flex items-center justify-between gap-2 text-xs">
           <div className="min-w-0 text-right">
-            <div className="truncate text-xs sm:text-sm font-black text-cyan-300">
-              {playerName}
-            </div>
-            <div className="text-[10px] font-bold text-slate-400">
-              {playerGovName} • قوة {formatNumber(playerPower)}
-            </div>
+            <div className="truncate font-black text-cyan-300">{playerName}</div>
+            <div className="text-[10px] font-bold text-slate-400">{playerGovName}</div>
           </div>
-
-          <div className="flex flex-col items-center">
-            <span
-              className={`rounded-full border px-3 py-1 text-xs font-black tabular-nums ${
-                timeLeft <= 5 && phase === 'playing'
-                  ? 'border-rose-400 bg-rose-500/30 text-rose-100 animate-pulse'
-                  : 'border-amber-400/50 bg-amber-500/20 text-amber-200'
-              }`}
-            >
-              {phase === 'playing' ? `⏱ ${timeLeft}ث` : phase === 'resolving' ? '...' : 'انتهت'}
-            </span>
+          <div className="rounded-full border border-amber-400/40 bg-amber-500/15 px-3 py-1 text-[11px] font-black text-amber-200 whitespace-nowrap">
+            تحدي القهوة ⚔️
           </div>
-
           <div className="min-w-0 text-left">
-            <div className="truncate text-xs sm:text-sm font-black text-amber-300">
-              {target.username}
-            </div>
-            <div className="text-[10px] font-bold text-slate-400">
-              {rivalGovName} • قوة {formatNumber(target.totalPower)}
-            </div>
+            <div className="truncate font-black text-amber-300">{target.username}</div>
+            <div className="text-[10px] font-bold text-slate-400">{rivalGovName}</div>
           </div>
         </div>
 
-        {phase === 'playing' && (
-          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-800">
-            <div
-              className={`h-full transition-all duration-300 ${
-                timeLeft <= 5
-                  ? 'bg-gradient-to-l from-rose-500 to-amber-400'
-                  : 'bg-gradient-to-l from-amber-400 to-cyan-400'
-              }`}
-              style={{ width: `${timerPct}%` }}
-            />
-          </div>
-        )}
+        {/* Type Matchup Legend (Documented x1.3 / x0.7) */}
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-2 rounded-xl bg-slate-900/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-300">
+          <span>⚡ خدمة سريعة &gt; 📦 طلبات تقيلة</span>
+          <span className="text-slate-600">•</span>
+          <span>📦 طلبات تقيلة &gt; 💨 شيشة</span>
+          <span className="text-slate-600">•</span>
+          <span>💨 شيشة &gt; ⚡ خدمة سريعة</span>
+          <span className="text-emerald-300 font-black">(×1.3 / ×0.7)</span>
+        </div>
       </div>
 
-      {/* LIVE CAMPAIGN STAGE (No scores, no +3 popups!) */}
-      {phase === 'playing' && (
+      {/* PHASE 1: LINEUP PICKER WITH LIVE DETERMINISTIC PREVIEW */}
+      {phase === 'lineup' && (
         <div className="space-y-3">
-          {/* Active Promos Comparison */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="rounded-2xl border border-cyan-400/30 bg-slate-950/80 p-3 text-center">
-              <div className="text-[10px] font-bold text-cyan-300">عرضك الحالي</div>
-              {activePlayerOffer ? (
-                <div className="mt-1.5 flex items-center justify-center gap-2">
-                  <span className="text-2xl">{activePlayerOffer.icon}</span>
-                  <span className="text-xs font-black text-white">{activePlayerOffer.labelAr}</span>
-                </div>
-              ) : (
-                <div className="mt-2 text-xs font-bold text-slate-500">اختر عرضاً للبدء</div>
-              )}
-            </div>
-
-            <div className="rounded-2xl border border-rose-400/30 bg-slate-950/80 p-3 text-center">
-              <div className="text-[10px] font-bold text-rose-300">عرض المنافس</div>
-              {activeRivalOffer ? (
-                <div className="mt-1.5 flex items-center justify-center gap-2">
-                  <span className="text-2xl">{activeRivalOffer.icon}</span>
-                  <span className="text-xs font-black text-white">{activeRivalOffer.labelAr}</span>
-                </div>
-              ) : (
-                <div className="mt-2 text-xs font-bold text-slate-500">بيجهّز عرضه...</div>
-              )}
-            </div>
-          </div>
-
-          {/* 4 Clean Promo Buttons (No numbers revealed!) */}
-          <div className="grid grid-cols-2 gap-2.5">
-            {PROMO_CAMPAIGNS.map((camp) => {
-              const readyAt = cooldowns[camp.id] ?? 0;
-              const remMs = Math.max(0, readyAt - nowMs);
-              const onCd = remMs > 0;
-              const cdPct = onCd ? Math.min(100, (remMs / camp.cooldownMs) * 100) : 0;
+          {/* 3-Round Matchup Preview Table */}
+          <div className="space-y-2">
+            {previewRounds.map((rd, idx) => {
+              const slotIdx = idx as 0 | 1 | 2;
+              const isEditing = activeSlotIdx === slotIdx;
+              const myMeta = DUEL_STYLE_META[rd.playerChar.duelStyle];
+              const rivalMeta = DUEL_STYLE_META[rd.rivalChar.duelStyle];
 
               return (
-                <button
-                  key={camp.id}
-                  type="button"
-                  disabled={onCd}
-                  onClick={() => handleLaunchCampaign(camp)}
-                  className={`relative overflow-hidden rounded-2xl border bg-gradient-to-br p-3.5 text-right transition active:scale-95 disabled:opacity-65 ${camp.accent}`}
+                <div
+                  key={rd.round}
+                  onClick={() => setActiveSlotIdx(slotIdx)}
+                  className={`cursor-pointer rounded-2xl border p-2.5 transition ${
+                    isEditing
+                      ? 'border-cyan-400 bg-cyan-950/35 ring-1 ring-cyan-400/50'
+                      : 'border-slate-800 bg-slate-950/75 hover:border-slate-600'
+                  }`}
                 >
-                  {onCd && (
-                    <div
-                      className="pointer-events-none absolute inset-y-0 left-0 bg-slate-950/70"
-                      style={{ width: `${cdPct}%` }}
-                    />
-                  )}
-                  <div className="relative flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-2xl">{camp.icon}</span>
-                      <div>
-                        <div className="text-xs sm:text-sm font-black text-white">
-                          {camp.labelAr}
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-black mb-1.5">
+                    <span className="text-slate-300">
+                      الجولة {rd.round} {isEditing ? '(اضغط شخصية تحت للتبديل)' : ''}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {slotIdx < 2 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSwapSlots(slotIdx, (slotIdx + 1) as 1 | 2);
+                          }}
+                          title="بدّل الترتيب مع الجولة التالية"
+                          className="inline-flex items-center gap-0.5 rounded-lg bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 hover:text-white"
+                        >
+                          <ArrowLeftRight className="h-3 w-3" />
+                          تبديل
+                        </button>
+                      )}
+                      <span
+                        className={`rounded-full px-2 py-0.5 ${
+                          rd.winner === 'player'
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : rd.winner === 'rival'
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : 'bg-amber-500/20 text-amber-300'
+                        }`}
+                      >
+                        {rd.winner === 'player' ? 'فوز متوقع ✓' : rd.winner === 'rival' ? 'خسارة ✗' : 'تعادل'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                    {/* My Character */}
+                    <div className="flex items-center gap-2 min-w-0">
+                      <SpriteImage
+                        spriteKey={rd.playerChar.spriteKey}
+                        alt={rd.playerChar.nameAr}
+                        className="h-9 w-9 rounded-xl bg-slate-900 border border-cyan-400/30 p-0.5 shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-black text-white">
+                          {rd.playerChar.nameAr}
                         </div>
-                        <div className="text-[10px] font-bold text-slate-300">
-                          {camp.tagAr}
+                        <div className="flex items-center gap-1 text-[10px] font-bold">
+                          <span className={`rounded px-1 border ${myMeta.colorClass}`}>
+                            {myMeta.icon}
+                          </span>
+                          <span className="text-slate-400 tabular-nums">
+                            {rd.playerChar.finalPower}×{rd.playerMultiplier}
+                          </span>
+                          <span className="text-cyan-300 font-black tabular-nums">
+                            = {rd.playerEffectivePower}
+                          </span>
                         </div>
                       </div>
                     </div>
-                    {onCd && (
-                      <span className="text-xs font-black text-amber-200 tabular-nums">
-                        {(remMs / 1000).toFixed(1)}ث
-                      </span>
-                    )}
+
+                    <span className="text-[10px] font-black text-slate-500">VS</span>
+
+                    {/* Rival Character */}
+                    <div className="flex items-center justify-end gap-2 min-w-0 text-left">
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-black text-amber-200">
+                          {rd.rivalChar.nameAr}
+                        </div>
+                        <div className="flex items-center justify-end gap-1 text-[10px] font-bold">
+                          <span className="text-rose-300 font-black tabular-nums">
+                            {rd.rivalEffectivePower} =
+                          </span>
+                          <span className="text-slate-400 tabular-nums">
+                            {rd.rivalChar.finalPower}×{rd.rivalMultiplier}
+                          </span>
+                          <span className={`rounded px-1 border ${rivalMeta.colorClass}`}>
+                            {rivalMeta.icon}
+                          </span>
+                        </div>
+                      </div>
+                      <SpriteImage
+                        spriteKey={rd.rivalChar.spriteKey}
+                        alt={rd.rivalChar.nameAr}
+                        className="h-9 w-9 rounded-xl bg-slate-900 border border-rose-400/30 p-0.5 shrink-0"
+                      />
+                    </div>
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
+
+          {/* Character Roster Picker for Active Slot */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-950/80 p-3">
+            <div className="mb-2 text-[11px] font-black text-cyan-300">
+              اختر شخصية للجولة {activeSlotIdx + 1}:
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-40 overflow-y-auto pr-0.5">
+              {rosterSlots.map((slot) => {
+                const inSlotIdx = selectedLineup.indexOf(slot.characterId);
+                const meta = DUEL_STYLE_META[slot.duelStyle];
+                return (
+                  <button
+                    key={slot.characterId}
+                    type="button"
+                    onClick={() => handlePickCharacter(slot.characterId)}
+                    className={`flex items-center gap-2 rounded-xl border p-1.5 text-right transition ${
+                      inSlotIdx === activeSlotIdx
+                        ? 'border-cyan-400 bg-cyan-500/20'
+                        : inSlotIdx !== -1
+                          ? 'border-amber-400/40 bg-amber-500/10'
+                          : 'border-slate-800 bg-slate-900/80 hover:border-slate-600'
+                    }`}
+                  >
+                    <SpriteImage
+                      spriteKey={slot.spriteKey}
+                      alt={slot.nameAr}
+                      className="h-8 w-8 rounded-lg shrink-0"
+                    />
+                    <div className="min-w-0 leading-tight">
+                      <div className="truncate text-[11px] font-black text-white">
+                        {slot.nameAr}
+                      </div>
+                      <div className="flex items-center gap-1 text-[10px] font-bold">
+                        <span>{meta.icon}</span>
+                        <span className="text-amber-300 tabular-nums">{slot.finalPower}</span>
+                        {inSlotIdx !== -1 && (
+                          <span className="text-[9px] text-cyan-300">(#{inSlotIdx + 1})</span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Fair Stakes & Commit Button */}
+          <div className="rounded-2xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2.5 text-[11px] font-bold text-amber-100 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              الرهان: <strong className="text-amber-300">{formatNumber(stakeCoins)} ج</strong> •
+              الفوز: +{formatNumber(target.estimatedLootCoins)} ج • الخسارة: استرداد 50% + 2 كأس
+            </span>
+            <span className={predictedWin ? 'text-emerald-300 font-black' : 'text-rose-300 font-black'}>
+              التوقع: {predictedWins}-{predictedLosses}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleCommitDuel()}
+            className="w-full clash-btn-gold rounded-2xl py-3 text-sm font-black text-slate-950 flex items-center justify-center gap-2 shadow-lg"
+          >
+            <Swords className="h-4 w-4" />
+            <span>ابدأ تحدي القهوة (رهان {formatNumber(stakeCoins)} ج)</span>
+          </button>
         </div>
       )}
 
       {/* RESOLVING */}
       {phase === 'resolving' && (
-        <div className="rounded-2xl border border-amber-400/30 bg-slate-950/80 p-8 text-center space-y-2">
-          <Sparkles className="h-7 w-7 text-amber-400 mx-auto animate-spin" />
-          <div className="text-sm font-black text-white">جاري فرز النتيجة...</div>
+        <div className="rounded-2xl border border-amber-400/30 bg-slate-950/80 p-8 text-center text-sm font-black text-white">
+          جاري حساب الجولات...
         </div>
       )}
 
-      {/* FINAL RESULT REVEAL */}
+      {/* POST-DUEL EXPLAINABLE ROUND-BY-ROUND BREAKDOWN */}
       {phase === 'result' && raidResult && (
         <div
-          className={`rounded-3xl border-2 p-5 text-center space-y-4 animate-pop-in shadow-2xl ${
+          className={`rounded-3xl border-2 p-4 space-y-3.5 animate-pop-in shadow-2xl ${
             raidResult.won
-              ? 'border-amber-400 bg-gradient-to-b from-amber-500/20 via-emerald-950/65 to-slate-950'
-              : 'border-rose-500/70 bg-gradient-to-b from-rose-950/75 via-slate-950 to-slate-950'
+              ? 'border-amber-400 bg-gradient-to-b from-amber-500/20 via-emerald-950/60 to-slate-950'
+              : 'border-rose-500/70 bg-gradient-to-b from-rose-950/70 via-slate-950 to-slate-950'
           }`}
         >
-          <div className="space-y-1.5">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-white/20 bg-slate-950/70 text-3xl shadow-lg">
-              {raidResult.won ? '🏆' : '😤'}
-            </div>
-            <h3 className="text-xl sm:text-2xl font-black text-white">
+          <div className="text-center space-y-1">
+            <h3 className="text-xl font-black text-white">
               {raidResult.won ? 'فوز! 🏆' : 'خسارة 😤'}
             </h3>
-            <div className="inline-flex items-center gap-2 rounded-full bg-slate-900/80 border border-white/10 px-3.5 py-1 text-xs font-black text-slate-200">
-              <Flame className="h-3.5 w-3.5 text-amber-400" />
-              النتيجة: {finalScores.player} — {finalScores.rival}
-            </div>
+            <p className="text-xs font-bold text-slate-300">
+              مجموع قوتك: {formatNumber(raidResult.attackerPower)} مقابل{' '}
+              {formatNumber(raidResult.defenderPower)}
+            </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          {/* Round-by-Round Explanation */}
+          {raidResult.rounds && raidResult.rounds.length > 0 && (
+            <div className="space-y-2">
+              {raidResult.rounds.map((r) => (
+                <div
+                  key={r.round}
+                  className={`rounded-2xl border p-2.5 text-right ${
+                    r.winner === 'player'
+                      ? 'border-emerald-400/40 bg-emerald-950/40'
+                      : r.winner === 'rival'
+                        ? 'border-rose-400/40 bg-rose-950/40'
+                        : 'border-amber-400/40 bg-amber-950/40'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs font-black">
+                    <span className="flex items-center gap-1 text-white">
+                      {r.winner === 'player' ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                      ) : (
+                        <XCircle className="h-3.5 w-3.5 text-rose-400" />
+                      )}
+                      جولة {r.round}
+                    </span>
+                    <span className="tabular-nums text-slate-200">
+                      {r.playerEffectivePower} (×{r.playerMultiplier}) vs {r.rivalEffectivePower} (×{r.rivalMultiplier})
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] font-bold text-slate-200">{r.reasonAr}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Fair Stakes Outcome */}
+          <div className="grid grid-cols-2 gap-2.5 text-center">
             <div className="rounded-2xl bg-slate-950/85 border border-amber-400/40 px-3 py-2.5">
-              <div className="text-[10px] font-bold text-slate-400">الغنائم</div>
+              <div className="text-[10px] font-bold text-slate-400">
+                {raidResult.won ? 'الأرباح' : 'استرداد 50% من الرهان'}
+              </div>
               <div className="mt-0.5 text-base font-black text-amber-300 flex items-center justify-center gap-1">
                 <Coins className="h-4 w-4" />
-                +{formatNumber(raidResult.lootCoins)} ج
+                {raidResult.won
+                  ? `+${formatNumber(raidResult.lootCoins)} ج`
+                  : `+${formatNumber(raidResult.stakeReturned ?? 0)} ج`}
               </div>
             </div>
             <div className="rounded-2xl bg-slate-950/85 border border-yellow-400/40 px-3 py-2.5">
               <div className="text-[10px] font-bold text-slate-400">الكؤوس</div>
-              <div
-                className={`mt-0.5 text-base font-black flex items-center justify-center gap-1 ${
-                  raidResult.trophiesDelta >= 0 ? 'text-emerald-300' : 'text-rose-300'
-                }`}
-              >
+              <div className="mt-0.5 text-base font-black text-emerald-300 flex items-center justify-center gap-1">
                 <Trophy className="h-4 w-4" />
-                {raidResult.trophiesDelta >= 0
-                  ? `+${raidResult.trophiesDelta}`
-                  : raidResult.trophiesDelta}
+                +{raidResult.trophiesDelta}
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 pt-1">
+          <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={onReturnToLobby}
-              className="clash-btn-gold rounded-2xl py-2.5 text-xs sm:text-sm font-black text-slate-950"
+              className="clash-btn-gold rounded-2xl py-2.5 text-xs font-black text-slate-950"
             >
               تحدي تاني
             </button>
             <button
               type="button"
               onClick={onReturnToCafe}
-              className="rounded-2xl border border-white/15 bg-slate-800/90 py-2.5 text-xs sm:text-sm font-black text-white hover:bg-slate-700/90 transition"
+              className="rounded-2xl border border-white/15 bg-slate-800/90 py-2.5 text-xs font-black text-white"
             >
               رجوع للقهوة
             </button>
@@ -420,7 +470,7 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
         </div>
       )}
 
-      {/* ERROR FALLBACK */}
+      {/* ERROR */}
       {phase === 'error' && (
         <div className="rounded-2xl border border-rose-500/50 bg-rose-950/60 p-4 text-center space-y-3">
           <div className="flex items-center justify-center gap-2 text-rose-200 font-black text-sm">
