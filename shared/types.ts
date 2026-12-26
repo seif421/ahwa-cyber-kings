@@ -65,10 +65,18 @@ export type CharacterSpriteKey =
   | 'char_abdo'
   | 'char_tamer'
   | 'char_belya'
+  | 'char_sayed'
+  | 'char_mido'
   | 'char_customer_ahwa'
   | 'char_customer_gamer';
 
-export type SpriteKey = FloorSpriteKey | StationSpriteKey | CharacterSpriteKey | 'app_icon';
+export type SpriteKey =
+  | FloorSpriteKey
+  | StationSpriteKey
+  | CharacterSpriteKey
+  | 'chair_ahwa'
+  | 'chair_cyber'
+  | 'app_icon';
 
 export interface SpriteManifestEntry {
   url: string;
@@ -139,7 +147,7 @@ export interface StationConfig {
 // 3. Egyptian Character Roster (4 Staff + 6 Customers)
 // -----------------------------------------------------------------------------
 
-export type StaffId = 'hanafy' | 'abdo_walaa' | 'captain_tamer' | 'belya';
+export type StaffId = 'hanafy' | 'abdo_walaa' | 'captain_tamer' | 'belya' | 'ostaz_sayed';
 
 export type CustomerId =
   | 'am_sayed'
@@ -147,7 +155,9 @@ export type CustomerId =
   | 'shady_fps'
   | 'ahmed_shisha'
   | 'mido_stream'
-  | 'am_hosny';
+  | 'am_hosny'
+  | 'zizo_billiard'
+  | 'youssef_vr';
 
 export type CharacterId = StaffId | CustomerId;
 

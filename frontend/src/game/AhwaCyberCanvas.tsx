@@ -603,47 +603,62 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
           midEntranceX + 5,
         ].filter((gx) => gx >= 1 && gx < MAP_SIZE - 1);
 
+        const ahwaChairAsset = gameAssets.getAsset('chair_ahwa');
+        const cyberChairAsset = gameAssets.getAsset('chair_cyber');
+        const ahwaSeatChars: Array<'char_customer_ahwa' | 'char_sayed' | 'char_hanafy'> = [
+          'char_customer_ahwa',
+          'char_sayed',
+          'char_customer_ahwa',
+          'char_hanafy',
+        ];
+        const cyberSeatChars: Array<'char_customer_gamer' | 'char_mido' | 'char_tamer'> = [
+          'char_customer_gamer',
+          'char_mido',
+          'char_customer_gamer',
+          'char_tamer',
+        ];
+
         const chairGfx = new Graphics();
         seatXs.forEach((gx, idx) => {
           const isAhwaChair = gx <= AHWA_ZONE_MAX_X;
           const pos = getFootprintCenterScreen(gx, waitY, 1, 1);
+          const chairAsset = isAhwaChair ? ahwaChairAsset : cyberChairAsset;
 
-          // Isometric chair seat + backrest
-          const seatColor = isAhwaChair ? 0x92400e : 0x1e293b;
-          const backColor = isAhwaChair ? 0x78350f : neonTheme ? 0x581c87 : 0x0f172a;
-          const trimColor = isAhwaChair ? 0xf59e0b : neonTheme ? 0xe879f9 : 0x22d3ee;
+          if (chairAsset) {
+            const chairSprite = new Sprite(chairAsset.texture);
+            chairSprite.anchor.set(chairAsset.entry.anchorX, chairAsset.entry.anchorY);
+            chairSprite.position.set(pos.x, pos.y + 4);
+            chairSprite.width = 34;
+            chairSprite.height = 34;
+            floorLayer.addChild(chairSprite);
+          } else {
+            const seatColor = isAhwaChair ? 0x92400e : 0x1e293b;
+            const trimColor = isAhwaChair ? 0xf59e0b : neonTheme ? 0xe879f9 : 0x22d3ee;
+            chairGfx
+              .roundRect(pos.x - 9, pos.y - 5, 18, 9, 3)
+              .fill(seatColor)
+              .stroke({ width: 1.2, color: trimColor, alpha: 0.7 });
+          }
 
-          // Chair legs shadow
-          chairGfx.ellipse(pos.x, pos.y + 4, 11, 5).fill({ color: 0x020617, alpha: 0.35 });
-          // Chair seat cushion
-          chairGfx
-            .roundRect(pos.x - 9, pos.y - 5, 18, 9, 3)
-            .fill(seatColor)
-            .stroke({ width: 1.2, color: trimColor, alpha: 0.7 });
-          // Chair backrest
-          chairGfx
-            .roundRect(pos.x - 8, pos.y - 14, 16, 9, 2.5)
-            .fill(backColor)
-            .stroke({ width: 1.2, color: trimColor, alpha: 0.8 });
-
-          // Seated animated customer visual
+          // Seated animated customer visual (varied characters!)
           const seatContainer = new Container();
-          seatContainer.position.set(pos.x, pos.y - 2);
-          const { container: charVis } = createCharacterVisual(
-            isAhwaChair ? 'char_customer_ahwa' : 'char_customer_gamer',
-          );
-          charVis.scale.set(0.72);
+          seatContainer.position.set(pos.x, pos.y - 4);
+          const charKey = isAhwaChair
+            ? ahwaSeatChars[idx % ahwaSeatChars.length]
+            : cyberSeatChars[idx % cyberSeatChars.length];
+          const { container: charVis } = createCharacterVisual(charKey);
+          charVis.scale.set(0.76);
           seatContainer.addChild(charVis);
           floorLayer.addChild(seatContainer);
 
           waitingSeats.push({
             container: seatContainer,
-            baseY: pos.y - 2,
+            baseY: pos.y - 4,
             occupied: idx % 2 === 0,
             phase: idx * 0.9,
           });
         });
-        floorLayer.addChildAt(chairGfx, Math.max(0, floorLayer.children.length - seatXs.length));
+        floorLayer.addChild(chairGfx);
       }
     };
 

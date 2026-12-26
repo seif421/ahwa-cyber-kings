@@ -104,6 +104,34 @@
     "anchorX": 0.5,
     "anchorY": 0.78
   },
+  "chair_ahwa": {
+    "url": "/assets/sprites/chair_ahwa.webp",
+    "width": 128,
+    "height": 128,
+    "anchorX": 0.5,
+    "anchorY": 0.75
+  },
+  "chair_cyber": {
+    "url": "/assets/sprites/chair_cyber.webp",
+    "width": 128,
+    "height": 128,
+    "anchorX": 0.5,
+    "anchorY": 0.75
+  },
+  "char_sayed": {
+    "url": "/assets/sprites/char_sayed.webp",
+    "width": 160,
+    "height": 160,
+    "anchorX": 0.5,
+    "anchorY": 0.9
+  },
+  "char_mido": {
+    "url": "/assets/sprites/char_mido.webp",
+    "width": 160,
+    "height": 160,
+    "anchorX": 0.5,
+    "anchorY": 0.9
+  },
   "char_hanafy": {
     "url": "/assets/sprites/char_hanafy.webp",
     "width": 160,

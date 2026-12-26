@@ -8,7 +8,7 @@
  */
 
 const STORAGE_KEY = 'ahwa_cyber_kings_muted';
-const TARGET_MASTER_GAIN = 0.25;
+const TARGET_MASTER_GAIN = 0.62;
 const FADE_SECONDS = 0.5;
 
 // Tempo: 94 BPM (relaxing Baladi / Maksoum groove)

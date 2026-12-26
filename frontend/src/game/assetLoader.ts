@@ -506,6 +506,20 @@ const CHARACTER_PALETTES: Record<CharacterSpriteKey, CharacterPalette> = {
     headwear: 'none',
     prop: 'tray',
   },
+  char_sayed: {
+    bodyColor: 0x9f1239,
+    accentColor: 0xfbbf24,
+    skinColor: 0xf1c27d,
+    headwear: 'fez',
+    prop: 'tray',
+  },
+  char_mido: {
+    bodyColor: 0x0f172a,
+    accentColor: 0x22d3ee,
+    skinColor: 0xe0ac69,
+    headwear: 'headset',
+    prop: 'controller',
+  },
   char_customer_ahwa: {
     bodyColor: 0x475569,
     accentColor: 0xf59e0b,

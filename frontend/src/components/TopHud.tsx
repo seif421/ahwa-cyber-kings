@@ -38,10 +38,24 @@ export const TopHud: React.FC = () => {
   const tickMs = useGameStore((s) => s.tickMs);
 
   const [muted, setMuted] = useState<boolean>(() => isMuted());
+  const [isInstalledPwa, setIsInstalledPwa] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone)
+    );
+  });
 
   useEffect(() => {
     initAudioOnFirstGesture();
-    return subscribeAudio(setMuted);
+    const unsub = subscribeAudio(setMuted);
+    const mq = window.matchMedia('(display-mode: standalone)');
+    const onChange = (e: MediaQueryListEvent) => setIsInstalledPwa(e.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => {
+      unsub();
+      mq.removeEventListener?.('change', onChange);
+    };
   }, []);
 
   if (!player || !computed) return null;
@@ -120,15 +134,17 @@ export const TopHud: React.FC = () => {
               )}
               <span className="hidden sm:inline">{muted ? 'صامت' : 'موسيقى'}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => openModal('install')}
-              title="تثبيت التطبيق"
-              className="glass-panel flex items-center gap-1 rounded-xl border border-cyan-400/35 px-2.5 py-1.5 text-[11px] font-extrabold text-cyan-200 hover:border-cyan-300 active:scale-95 transition"
-            >
-              <Download className="h-3.5 w-3.5 text-cyan-300" />
-              <span className="hidden sm:inline">تثبيت</span>
-            </button>
+            {!isInstalledPwa && (
+              <button
+                type="button"
+                onClick={() => openModal('install')}
+                title="تثبيت التطبيق"
+                className="glass-panel flex items-center gap-1 rounded-xl border border-cyan-400/35 px-2.5 py-1.5 text-[11px] font-extrabold text-cyan-200 hover:border-cyan-300 active:scale-95 transition"
+              >
+                <Download className="h-3.5 w-3.5 text-cyan-300" />
+                <span className="hidden sm:inline">تثبيت</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => logout(false)}
