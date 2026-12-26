@@ -106,6 +106,16 @@ export const App: React.FC = () => {
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
     window.addEventListener('appinstalled', handleAppInstalled);
 
+    // Direct owner admin URL (?owner=1)
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('owner') === '1' || window.location.pathname === '/owner-admin') {
+        useGameStore.getState().openModal('admin');
+      }
+    } catch {
+      // ignore
+    }
+
     const unsubNet = subscribeNetworkStatus((online, reasonAr) => {
       setOnlineStatus(online, reasonAr ?? null);
     });

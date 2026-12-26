@@ -27,7 +27,24 @@ import { ApiClientError, apiClient } from '../api/client';
 import { useGameStore } from '../store/useGameStore';
 import { formatArabicDateTime, formatCompactNumber } from '../utils/format';
 
-const ADMIN_SECRET_SESSION_KEY = 'ahwa_admin_secret_session';
+const ADMIN_SECRET_STORAGE_KEY = 'ahwa_admin_secret_v1';
+
+function getInitialAdminSecret(): string {
+  try {
+    const hash = window.location.hash || '';
+    const match = hash.match(/key=([^&]+)/);
+    if (match && match[1]) {
+      const decoded = decodeURIComponent(match[1]).trim();
+      if (decoded) {
+        localStorage.setItem(ADMIN_SECRET_STORAGE_KEY, decoded);
+        return decoded;
+      }
+    }
+    return localStorage.getItem(ADMIN_SECRET_STORAGE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
 
 const isLocalhost =
   typeof window !== 'undefined' &&
@@ -43,19 +60,10 @@ export const AdminModal: React.FC = () => {
   const pushToast = useGameStore((s) => s.pushToast);
   const syncWithServer = useGameStore((s) => s.syncWithServer);
 
-  const [secretInput, setSecretInput] = useState(() => {
-    try {
-      return sessionStorage.getItem(ADMIN_SECRET_SESSION_KEY) ?? '';
-    } catch {
-      return '';
-    }
-  });
+  const [secretInput, setSecretInput] = useState(() => getInitialAdminSecret());
   const [unlockedSecret, setUnlockedSecret] = useState<string | null>(() => {
-    try {
-      return sessionStorage.getItem(ADMIN_SECRET_SESSION_KEY);
-    } catch {
-      return null;
-    }
+    const initial = getInitialAdminSecret();
+    return initial || null;
   });
 
   const [activeTab, setActiveTab] = useState<AdminTab>('players');
@@ -91,7 +99,7 @@ export const AdminModal: React.FC = () => {
         setOrders(ordersRes.orders);
         setUnlockedSecret(secret);
         try {
-          sessionStorage.setItem(ADMIN_SECRET_SESSION_KEY, secret);
+          localStorage.setItem(ADMIN_SECRET_STORAGE_KEY, secret);
         } catch {
           // ignore
         }
@@ -440,7 +448,7 @@ export const AdminModal: React.FC = () => {
                   onClick={() => {
                     setUnlockedSecret(null);
                     try {
-                      sessionStorage.removeItem(ADMIN_SECRET_SESSION_KEY);
+                      localStorage.removeItem(ADMIN_SECRET_STORAGE_KEY);
                     } catch {
                       // ignore
                     }

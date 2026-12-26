@@ -9,7 +9,6 @@ import {
   LogOut,
   Plus,
   Receipt,
-  Shield,
   Trophy,
   Volume2,
   VolumeX,
@@ -129,15 +128,6 @@ export const TopHud: React.FC = () => {
             >
               <Download className="h-3.5 w-3.5 text-cyan-300" />
               <span className="hidden sm:inline">تثبيت</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openModal('admin')}
-              title="لوحة إدارة المالك"
-              className="glass-panel flex items-center gap-1 rounded-xl border border-violet-400/35 px-2.5 py-1.5 text-[11px] font-extrabold text-violet-200 hover:border-violet-300 active:scale-95 transition"
-            >
-              <Shield className="h-3.5 w-3.5 text-violet-300" />
-              <span className="hidden sm:inline">الإدارة</span>
             </button>
             <button
               type="button"

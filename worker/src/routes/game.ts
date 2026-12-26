@@ -57,7 +57,7 @@ const LOCAL_FIGHT_REWARD_COOLDOWN_MS = 20_000;
 const SERVE_ORDER_MIN_GAP_MS = 1_500;
 const SERVE_GEM_COOLDOWN_MS = 30_000;
 const HYPE_BOOST_DURATION_SEC = 60;
-const HYPE_BOOST_COOLDOWN_SEC = 180;
+const HYPE_BOOST_COOLDOWN_SEC = 86_400; // Once per day for free (extra uses via Gem Shop)
 const MAX_TRACKER_ENTRIES = 5_000;
 
 const VALID_RESOLVE_ACTIONS = new Set<ResolveEventAction>([

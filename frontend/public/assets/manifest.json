@@ -76,6 +76,34 @@
     "anchorX": 0.5,
     "anchorY": 0.78
   },
+  "juice_bar": {
+    "url": "/assets/sprites/juice_bar.webp",
+    "width": 256,
+    "height": 256,
+    "anchorX": 0.5,
+    "anchorY": 0.78
+  },
+  "billiard_table": {
+    "url": "/assets/sprites/billiard_table.webp",
+    "width": 256,
+    "height": 256,
+    "anchorX": 0.5,
+    "anchorY": 0.78
+  },
+  "vr_pod": {
+    "url": "/assets/sprites/vr_pod.webp",
+    "width": 256,
+    "height": 256,
+    "anchorX": 0.5,
+    "anchorY": 0.78
+  },
+  "streaming_booth": {
+    "url": "/assets/sprites/streaming_booth.webp",
+    "width": 256,
+    "height": 256,
+    "anchorX": 0.5,
+    "anchorY": 0.78
+  },
   "char_hanafy": {
     "url": "/assets/sprites/char_hanafy.webp",
     "width": 160,
