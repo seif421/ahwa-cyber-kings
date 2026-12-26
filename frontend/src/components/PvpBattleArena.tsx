@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeftRight,
   CheckCircle2,
@@ -212,8 +213,8 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
       { left: '72%', top: '52%' },
     ];
 
-    return (
-      <div className="fixed inset-0 z-[70] bg-slate-950 flex flex-col overflow-hidden">
+    return createPortal(
+      <div className="fixed inset-0 w-screen h-screen z-[100] bg-slate-950 flex flex-col overflow-hidden" dir="rtl">
         {/* Real Rival Isometric Coffee Shop & Cyber Map */}
         <div className="absolute inset-0">
           <AhwaCyberCanvas
@@ -349,7 +350,8 @@ export const PvpBattleArena: React.FC<PvpBattleArenaProps> = ({
             </div>
           </div>
         </div>
-      </div>
+      </div>,
+      document.body,
     );
   }
 
