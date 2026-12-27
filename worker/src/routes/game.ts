@@ -1689,3 +1689,82 @@ gameRoutes.post('/pay-bills', async (c) => {
   };
   return c.json(response, 200);
 });
+
+// -----------------------------------------------------------------------------
+// POST /api/game/claim-shift
+// Shift tasks completion reward: +10 gems gift, refreshes every 2 hours
+// -----------------------------------------------------------------------------
+const SHIFT_REFRESH_COOLDOWN_MS = 2 * 60 * 60_000;
+const SHIFT_REWARD_GEMS = 10;
+const shiftClaimCooldownByPlayer = new Map<string, number>();
+
+gameRoutes.post('/claim-shift', async (c) => {
+  const playerId = c.get('playerId');
+  const nowMs = Date.now();
+  const nextAllowedMs = shiftClaimCooldownByPlayer.get(playerId) ?? 0;
+
+  if (nextAllowedMs > nowMs) {
+    const remainingMin = Math.max(1, Math.ceil((nextAllowedMs - nowMs) / 60_000));
+    return c.json(
+      {
+        ok: false as const,
+        error: `Shift tasks refresh in ${remainingMin} minutes`,
+        code: 'SHIFT_COOLDOWN',
+        messageAr: `مهام الوردية الجديدة هتتجدد بعد ${remainingMin} دقيقة ⏳`,
+      },
+      429,
+    );
+  }
+
+  const synced = await loadAndAutoCompletePlayer(c.env, playerId, { nowMs });
+  if (!synced) {
+    return c.json(
+      { ok: false as const, error: 'Player not found', code: 'PLAYER_NOT_FOUND' },
+      404,
+    );
+  }
+
+  const updateRes = await c.env.DB.prepare(
+    `UPDATE players
+     SET gems = gems + ?,
+         state_version = state_version + 1,
+         updated_at = ?
+     WHERE id = ? AND state_version = ?`,
+  )
+    .bind(SHIFT_REWARD_GEMS, nowMs, playerId, synced.playerRow.state_version)
+    .run();
+
+  if ((updateRes.meta.changes ?? 0) !== 1) {
+    return c.json(
+      {
+        ok: false as const,
+        error: 'State conflict',
+        code: 'STATE_CONFLICT',
+        messageAr: 'حدث تعارض أثناء استلام مكافأة الوردية، حاول تاني.',
+      },
+      409,
+    );
+  }
+
+  const nextRefreshAtMs = nowMs + SHIFT_REFRESH_COOLDOWN_MS;
+  shiftClaimCooldownByPlayer.set(playerId, nextRefreshAtMs);
+
+  const refreshed = await loadAndAutoCompletePlayer(c.env, playerId, { nowMs });
+  if (!refreshed) {
+    return c.json({ ok: false as const, error: 'Player not found', code: 'PLAYER_NOT_FOUND' }, 404);
+  }
+
+  const state = await buildGameStatePayload(c.env, refreshed, { allowSpawnEvent: false });
+  return c.json(
+    {
+      ok: true as const,
+      rewardGems: SHIFT_REWARD_GEMS,
+      nextRefreshAt: new Date(nextRefreshAtMs).toISOString(),
+      cooldownSec: Math.floor(SHIFT_REFRESH_COOLDOWN_MS / 1000),
+      messageAr: `🎉 خلّصت مهام الوردية! كسبت +${SHIFT_REWARD_GEMS} جواهر هدية 💎`,
+      state,
+    },
+    200,
+  );
+});
+

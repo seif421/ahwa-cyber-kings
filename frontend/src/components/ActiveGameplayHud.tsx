@@ -17,6 +17,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { CustomerOrderType } from '@shared/types';
+import { apiClient } from '../api/client';
 import { useGameStore } from '../store/useGameStore';
 import { formatCompactNumber, formatDurationAr, getRemainingSec } from '../utils/format';
 
@@ -222,12 +223,62 @@ export const ActiveGameplayHud: React.FC<ActiveGameplayHudProps> = ({
   const allGoalsDone = completedGoalsCount === goals.length;
   const checklistPct = Math.round((completedGoalsCount / goals.length) * 100);
 
-  const handleResetShift = () => {
-    setShiftNumber((n) => n + 1);
-    setShiftStartServed(ordersServedSession);
-    setMaxComboShift(0);
-    setRushTriggeredShift(false);
-    setEconomyActionDoneShift(false);
+  const applyGameState = useGameStore((s) => s.applyGameState);
+  const pushToast = useGameStore((s) => s.pushToast);
+  const [claimingShift, setClaimingShift] = useState(false);
+  const [shiftRefreshUntilMs, setShiftRefreshUntilMs] = useState<number | null>(() => {
+    try {
+      const raw = Number(localStorage.getItem('ahwa_shift_next_refresh_ms') || '0');
+      return Number.isFinite(raw) && raw > Date.now() ? raw : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const shiftCooldownRemainingSec =
+    shiftRefreshUntilMs && shiftRefreshUntilMs > nowMs
+      ? Math.ceil((shiftRefreshUntilMs - nowMs) / 1000)
+      : 0;
+
+  // Auto-refresh shift tasks when the 2-hour timer expires
+  useEffect(() => {
+    if (shiftRefreshUntilMs && nowMs >= shiftRefreshUntilMs) {
+      setShiftRefreshUntilMs(null);
+      try {
+        localStorage.removeItem('ahwa_shift_next_refresh_ms');
+      } catch {
+        // ignore
+      }
+      setShiftNumber((n) => n + 1);
+      setShiftStartServed(ordersServedSession);
+      setMaxComboShift(0);
+      setRushTriggeredShift(false);
+      setEconomyActionDoneShift(false);
+    }
+  }, [shiftRefreshUntilMs, nowMs, ordersServedSession]);
+
+  const handleClaimShift = async () => {
+    if (claimingShift || shiftCooldownRemainingSec > 0) return;
+    setClaimingShift(true);
+    try {
+      const res = await apiClient.claimShiftReward();
+      applyGameState(res.state);
+      const nextMs = Date.now() + res.cooldownSec * 1000;
+      setShiftRefreshUntilMs(nextMs);
+      try {
+        localStorage.setItem('ahwa_shift_next_refresh_ms', String(nextMs));
+      } catch {
+        // ignore
+      }
+      pushToast(res.messageAr, 'reward');
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : 'تعذر استلام مكافأة الوردية حالياً',
+        'error',
+      );
+    } finally {
+      setClaimingShift(false);
+    }
   };
 
   if (!player) return null;
@@ -455,19 +506,33 @@ export const ActiveGameplayHud: React.FC<ActiveGameplayHudProps> = ({
                   })}
                 </div>
 
-                {allGoalsDone && (
+                {shiftCooldownRemainingSec > 0 ? (
+                  <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-2.5 py-2">
+                    <span className="text-[11px] font-black text-emerald-200">
+                      ✅ استلمت +10 💎 هدية!
+                    </span>
+                    <span className="text-[10px] font-bold text-slate-300 tabular-nums">
+                      تتجدد بعد {formatDurationAr(shiftCooldownRemainingSec)}
+                    </span>
+                  </div>
+                ) : allGoalsDone ? (
                   <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-amber-400/50 bg-amber-500/15 px-2.5 py-2">
                     <span className="text-[11px] font-black text-amber-200">
-                      🎉 وردية أسطورية!
+                      🎁 هديتك جاهزة!
                     </span>
                     <button
                       type="button"
-                      onClick={handleResetShift}
-                      className="clash-btn-gold flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-black text-slate-950"
+                      disabled={claimingShift}
+                      onClick={() => void handleClaimShift()}
+                      className="clash-btn-gold flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-black text-slate-950 disabled:opacity-50"
                     >
-                      <RotateCcw className="h-3 w-3" />
-                      <span>وردية جديدة</span>
+                      <Gem className="h-3.5 w-3.5" />
+                      <span>{claimingShift ? 'جاري...' : 'استلم +10 💎'}</span>
                     </button>
+                  </div>
+                ) : (
+                  <div className="mt-2 text-center text-[10px] font-bold text-fuchsia-200/90">
+                    🎁 خلّص المهام واكسب +10 جواهر هدية (تتجدد كل ساعتين)
                   </div>
                 )}
               </div>

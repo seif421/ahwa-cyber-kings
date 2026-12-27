@@ -16,6 +16,7 @@ import type {
   CreatePaymentOrderResponse,
   FinishUpgradeRequest,
   FinishUpgradeResponse,
+  GameStatePayload,
   GameSyncResponse,
   GemActionRequest,
   GemActionResponse,
@@ -363,6 +364,20 @@ export const apiClient = {
     return apiRequest<GemActionResponse>('/api/game/gem-action', {
       method: 'POST',
       body,
+    });
+  },
+
+  claimShiftReward(): Promise<{
+    ok: true;
+    rewardGems: number;
+    nextRefreshAt: string;
+    cooldownSec: number;
+    messageAr: string;
+    state: GameStatePayload;
+  }> {
+    return apiRequest('/api/game/claim-shift', {
+      method: 'POST',
+      body: {},
     });
   },
 
