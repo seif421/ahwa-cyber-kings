@@ -25,6 +25,7 @@ function estimateWinChancePct(playerPower: number, rivalPower: number): number {
 
 export const PvpModal: React.FC = () => {
   const activeModal = useGameStore((s) => s.activeModal);
+  const openModal = useGameStore((s) => s.openModal);
   const closeModal = useGameStore((s) => s.closeModal);
   const player = useGameStore((s) => s.player);
   const computed = useGameStore((s) => s.computed);
@@ -198,6 +199,40 @@ export const PvpModal: React.FC = () => {
           />
         ) : (
           <div className="custom-scroll flex-1 overflow-y-auto p-4 space-y-3">
+            {data && (() => {
+              const cooldownLeft = data.raidCooldownEndsAt
+                ? getRemainingSec(data.raidCooldownEndsAt, serverTimeOffsetMs)
+                : 0;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/25 bg-slate-900/90 px-3.5 py-2.5 text-xs">
+                  <div className="flex items-center gap-2 font-black text-amber-200">
+                    <Swords className="h-4 w-4 text-rose-400 shrink-0" />
+                    <span>
+                      تحديات اليوم المتبقية:{' '}
+                      <span className="tabular-nums text-white">{data.dailyRaidsRemaining} / 5</span>
+                    </span>
+                  </div>
+                  {data.dailyRaidsRemaining <= 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => openModal('shop')}
+                      className="clash-btn-gold rounded-xl px-3 py-1 text-[11px] font-black text-slate-950"
+                    >
+                      شحن تحديات من المتجر 💎
+                    </button>
+                  ) : cooldownLeft > 0 ? (
+                    <span className="rounded-lg bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 text-[11px] font-bold text-amber-300 tabular-nums">
+                      التحدي القادم بعد {formatDurationAr(cooldownLeft)}
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-bold text-emerald-300">
+                      جاهز للتحدي (كل دقيقتين) ✓
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
+
             {errorMsg && (
               <div className="rounded-xl border border-rose-500/40 bg-rose-950/60 px-3 py-2 text-xs font-bold text-rose-200">
                 {errorMsg}

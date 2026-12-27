@@ -172,7 +172,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   lastOrderServedAtMs: 0,
   isServingOrder: false,
   rushHourEndsAtMs: null,
-  rushHourCooldownEndsAtMs: null,
+  rushHourCooldownEndsAtMs: (() => {
+    try {
+      const raw = Number(localStorage.getItem('ahwa_rush_cooldown_until_ms') || '0');
+      return Number.isFinite(raw) && raw > Date.now() ? raw : null;
+    } catch {
+      return null;
+    }
+  })(),
 
   placementMode: null,
   moveMode: null,
@@ -734,9 +741,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       const res = await apiClient.triggerHypeBoost({ source: 'rush_hour' });
       get().applyGameState(res.state);
       const localNow = Date.now();
+      const cooldownUntil = localNow + res.cooldownSec * 1000;
+      try {
+        localStorage.setItem('ahwa_rush_cooldown_until_ms', String(cooldownUntil));
+      } catch {
+        // ignore storage errors
+      }
       set({
         rushHourEndsAtMs: localNow + res.durationSec * 1000,
-        rushHourCooldownEndsAtMs: localNow + res.cooldownSec * 1000,
+        rushHourCooldownEndsAtMs: cooldownUntil,
       });
       get().pushToast(res.messageAr, 'reward');
       return res;
@@ -767,6 +780,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       const res = await apiClient.gemAction({ action });
       get().applyGameState(res.state);
       if (res.rushCooldownReset || action === 'reset_rush') {
+        try {
+          localStorage.removeItem('ahwa_rush_cooldown_until_ms');
+        } catch {
+          // ignore
+        }
         set({ rushHourCooldownEndsAtMs: null });
       }
       get().pushToast(res.messageAr, 'reward');

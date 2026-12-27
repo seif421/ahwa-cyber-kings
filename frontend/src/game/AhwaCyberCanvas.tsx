@@ -571,7 +571,7 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
         .lineTo(divEnd.x, divEnd.y)
         .stroke({ width: 2, color: 0xfde047, alpha: 0.78 });
 
-      // 4. Low Perimeter Fence (سور بسيط) around the unlocked area with a front gate opening
+      // 4. Classy Low Perimeter Fence (سور أنيق بدرابزين وأعمدة) around the unlocked area
       const uTop = gridToScreen(bounds.minX, bounds.minY);
       const uRight = gridToScreen(bounds.maxX + 1, bounds.minY);
       const uBottom = gridToScreen(bounds.maxX + 1, bounds.maxY + 1);
@@ -580,89 +580,113 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
       const gateLeftPt = gridToScreen(midEntranceX, bounds.maxY + 1);
       const gateRightPt = gridToScreen(midEntranceX + 2, bounds.maxY + 1);
 
-      const fenceHeight = 14;
-      // Back-left fence (Ahwa warm wood/sandstone)
-      dividerGfx
-        .poly([
-          uTop.x, uTop.y,
-          uLeft.x, uLeft.y,
-          uLeft.x, uLeft.y - fenceHeight,
-          uTop.x, uTop.y - fenceHeight,
-        ])
-        .fill({ color: 0x78350f, alpha: 0.72 })
-        .stroke({ width: 1.5, color: 0xf59e0b, alpha: 0.75 });
-      // Back-right fence (Cyber sleek dark slate)
-      dividerGfx
-        .poly([
-          uTop.x, uTop.y,
-          uRight.x, uRight.y,
-          uRight.x, uRight.y - fenceHeight,
-          uTop.x, uTop.y - fenceHeight,
-        ])
-        .fill({ color: 0x1e293b, alpha: 0.75 })
-        .stroke({ width: 1.5, color: neonTheme ? 0xc026d3 : 0x38bdf8, alpha: 0.75 });
-      // Front-right fence (from uRight to uBottom)
-      dividerGfx
-        .poly([
-          uRight.x, uRight.y,
-          uBottom.x, uBottom.y,
-          uBottom.x, uBottom.y - fenceHeight,
-          uRight.x, uRight.y - fenceHeight,
-        ])
-        .fill({ color: 0x1e293b, alpha: 0.72 })
-        .stroke({ width: 1.5, color: neonTheme ? 0xc026d3 : 0x38bdf8, alpha: 0.7 });
-      // Front-left fence segment 1 (uLeft -> gateLeftPt)
-      dividerGfx
-        .poly([
-          uLeft.x, uLeft.y,
-          gateLeftPt.x, gateLeftPt.y,
-          gateLeftPt.x, gateLeftPt.y - fenceHeight,
-          uLeft.x, uLeft.y - fenceHeight,
-        ])
-        .fill({ color: 0x78350f, alpha: 0.72 })
-        .stroke({ width: 1.5, color: 0xf59e0b, alpha: 0.75 });
-      // Front-left fence segment 2 (gateRightPt -> uBottom)
-      dividerGfx
-        .poly([
-          gateRightPt.x, gateRightPt.y,
-          uBottom.x, uBottom.y,
-          uBottom.x, uBottom.y - fenceHeight,
-          gateRightPt.x, gateRightPt.y - fenceHeight,
-        ])
-        .fill({ color: 0x1e293b, alpha: 0.72 })
-        .stroke({ width: 1.5, color: neonTheme ? 0xc026d3 : 0x38bdf8, alpha: 0.7 });
+      const drawFenceSegment = (
+        ax: number,
+        ay: number,
+        bx: number,
+        by: number,
+        baseColor: number,
+        railColor: number,
+        postCapColor: number,
+      ) => {
+        const curbH = 5;
+        const railH = 14;
+        // Low stone/wood curb
+        dividerGfx
+          .poly([ax, ay, bx, by, bx, by - curbH, ax, ay - curbH])
+          .fill({ color: baseColor, alpha: 0.92 })
+          .stroke({ width: 1, color: 0x0f172a, alpha: 0.55 });
+        // Middle & top sleek rails
+        dividerGfx
+          .moveTo(ax, ay - 9.5)
+          .lineTo(bx, by - 9.5)
+          .stroke({ width: 1.5, color: railColor, alpha: 0.65 });
+        dividerGfx
+          .moveTo(ax, ay - railH)
+          .lineTo(bx, by - railH)
+          .stroke({ width: 2.2, color: railColor, alpha: 0.92 });
+        // Evenly spaced vertical posts with gold/cyan caps
+        const dist = Math.hypot(bx - ax, by - ay);
+        const steps = Math.max(2, Math.round(dist / 34));
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const px = ax + (bx - ax) * t;
+          const py = ay + (by - ay) * t;
+          dividerGfx
+            .moveTo(px, py - curbH)
+            .lineTo(px, py - railH - 2)
+            .stroke({ width: 2.2, color: baseColor, alpha: 0.95 });
+          dividerGfx.circle(px, py - railH - 2.5, 1.8).fill({ color: postCapColor, alpha: 0.95 });
+        }
+      };
 
-      // 5. Entrance Gate Archway (بوابة الدخول) + Welcome Mat
-      const gateH = 34;
-      // Left & right gate pillars
+      const cyberRail = neonTheme ? 0xe879f9 : 0x38bdf8;
+      // Back-left (Ahwa) & Back-right (Cyber)
+      drawFenceSegment(uTop.x, uTop.y, uLeft.x, uLeft.y, 0x5c3419, 0xd97706, 0xfde047);
+      drawFenceSegment(uTop.x, uTop.y, uRight.x, uRight.y, 0x1e293b, cyberRail, 0x67e8f9);
+      // Front-right (Cyber)
+      drawFenceSegment(uRight.x, uRight.y, uBottom.x, uBottom.y, 0x1e293b, cyberRail, 0x67e8f9);
+      // Front-left segments around gate
+      drawFenceSegment(uLeft.x, uLeft.y, gateLeftPt.x, gateLeftPt.y, 0x5c3419, 0xd97706, 0xfde047);
+      drawFenceSegment(gateRightPt.x, gateRightPt.y, uBottom.x, uBottom.y, 0x1e293b, cyberRail, 0x67e8f9);
+
+      // 5. Refined Entrance Gate Archway (بوابة دخول أنيقة) + Welcome Rug
+      const gateH = 38;
+      // Pillar base plinths
       dividerGfx
-        .roundRect(gateLeftPt.x - 5, gateLeftPt.y - gateH, 10, gateH, 3)
-        .fill(0x92400e)
+        .roundRect(gateLeftPt.x - 8, gateLeftPt.y - 6, 16, 7, 2)
+        .fill(0x451a03)
+        .stroke({ width: 1, color: 0xf59e0b, alpha: 0.7 });
+      dividerGfx
+        .roundRect(gateRightPt.x - 8, gateRightPt.y - 6, 16, 7, 2)
+        .fill(0x0f172a)
+        .stroke({ width: 1, color: cyberRail, alpha: 0.7 });
+      // Main columns
+      dividerGfx
+        .roundRect(gateLeftPt.x - 5.5, gateLeftPt.y - gateH, 11, gateH - 5, 2.5)
+        .fill(0x78350f)
         .stroke({ width: 1.5, color: 0xfbbf24 });
       dividerGfx
-        .roundRect(gateRightPt.x - 5, gateRightPt.y - gateH, 10, gateH, 3)
+        .roundRect(gateRightPt.x - 5.5, gateRightPt.y - gateH, 11, gateH - 5, 2.5)
         .fill(0x1e293b)
-        .stroke({ width: 1.5, color: neonTheme ? 0xe879f9 : 0x22d3ee });
-      // Top crossbar arch between pillars
+        .stroke({ width: 1.5, color: cyberRail });
+      // Column capitals
       dividerGfx
-        .moveTo(gateLeftPt.x, gateLeftPt.y - gateH + 4)
-        .lineTo(gateRightPt.x, gateRightPt.y - gateH + 4)
-        .stroke({ width: 6, color: 0xb45309, alpha: 0.95 });
+        .roundRect(gateLeftPt.x - 7.5, gateLeftPt.y - gateH - 3, 15, 5, 2)
+        .fill(0xb45309)
+        .stroke({ width: 1, color: 0xfde047 });
       dividerGfx
-        .moveTo(gateLeftPt.x, gateLeftPt.y - gateH + 4)
-        .lineTo(gateRightPt.x, gateRightPt.y - gateH + 4)
-        .stroke({ width: 2, color: 0xfde047, alpha: 0.95 });
-      // Warm glowing lanterns on top of gate pillars
-      dividerGfx.circle(gateLeftPt.x, gateLeftPt.y - gateH - 3, 4.5).fill(0xfef08a);
-      dividerGfx.circle(gateRightPt.x, gateRightPt.y - gateH - 3, 4.5).fill(0x67e8f9);
+        .roundRect(gateRightPt.x - 7.5, gateRightPt.y - gateH - 3, 15, 5, 2)
+        .fill(0x334155)
+        .stroke({ width: 1, color: cyberRail });
+      // Sleek arched signboard fascia between the two pillars
+      dividerGfx
+        .poly([
+          gateLeftPt.x - 2, gateLeftPt.y - gateH + 2,
+          gateRightPt.x + 2, gateRightPt.y - gateH + 2,
+          gateRightPt.x + 2, gateRightPt.y - gateH - 10,
+          gateLeftPt.x - 2, gateLeftPt.y - gateH - 10,
+        ])
+        .fill({ color: 0x0f172a, alpha: 0.96 })
+        .stroke({ width: 2, color: 0xfbbf24, alpha: 0.95 });
+      // Inner subtle neon accent line on the signboard
+      dividerGfx
+        .moveTo(gateLeftPt.x + 4, gateLeftPt.y - gateH - 4)
+        .lineTo(gateRightPt.x - 4, gateRightPt.y - gateH - 4)
+        .stroke({ width: 2, color: cyberRail, alpha: 0.85 });
+      // Neat warm & cyber lantern globes on top of pillars
+      dividerGfx.circle(gateLeftPt.x, gateLeftPt.y - gateH - 7, 5).fill({ color: 0xfef08a, alpha: 0.25 });
+      dividerGfx.circle(gateLeftPt.x, gateLeftPt.y - gateH - 7, 3).fill(0xfef08a);
+      dividerGfx.circle(gateRightPt.x, gateRightPt.y - gateH - 7, 5).fill({ color: cyberRail, alpha: 0.25 });
+      dividerGfx.circle(gateRightPt.x, gateRightPt.y - gateH - 7, 3).fill(0x67e8f9);
 
       const entranceY = Math.min(MAP_SIZE - 1, bounds.maxY + 1);
       if (entranceY < MAP_SIZE) {
         const matDiamond = getFootprintDiamond(midEntranceX, entranceY, 2, 1);
         dividerGfx
           .poly(matDiamond)
-          .fill({ color: 0xb91c1c, alpha: 0.72 })
-          .stroke({ width: 2, color: 0xfacc15, alpha: 0.9 });
+          .fill({ color: 0x991b1b, alpha: 0.78 })
+          .stroke({ width: 2, color: 0xfbbf24, alpha: 0.9 });
       }
 
       // 6. Subtle padlock icons on locked outer border regions (only when map isn't fully unlocked)
@@ -762,20 +786,20 @@ export const AhwaCyberCanvas: React.FC<AhwaCyberCanvasProps> = (props) => {
               .stroke({ width: 1.2, color: trimColor, alpha: 0.7 });
           }
 
-          // Seated animated customer visual (varied characters!)
+          // Seated animated customer visual (seated directly on the chair cushion)
           const seatContainer = new Container();
-          seatContainer.position.set(pos.x, pos.y - 4);
+          seatContainer.position.set(pos.x, pos.y + 6);
           const charKey = isAhwaChair
             ? ahwaSeatChars[idx % ahwaSeatChars.length]
             : cyberSeatChars[idx % cyberSeatChars.length];
           const { container: charVis } = createCharacterVisual(charKey);
-          charVis.scale.set(0.76);
+          charVis.scale.set(0.72, 0.65);
           seatContainer.addChild(charVis);
           floorLayer.addChild(seatContainer);
 
           waitingSeats.push({
             container: seatContainer,
-            baseY: pos.y - 4,
+            baseY: pos.y + 6,
             occupied: idx % 2 === 0,
             phase: idx * 0.9,
           });
