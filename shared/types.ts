@@ -339,6 +339,18 @@ export interface PayBillsResponse {
   state: GameStatePayload;
 }
 
+export interface IncomingPvpRaid {
+  raidId: string;
+  attackerId: string;
+  attackerUsername: string;
+  attackerGovernorate: GovernorateId;
+  attackerTrophies: number;
+  attackerHqLevel: StationLevel;
+  attackerPower: number;
+  coinsLost: number;
+  createdAt: string;
+}
+
 export interface GameStatePayload {
   player: PlayerProfile;
   stations: PlacedStation[];
@@ -352,6 +364,8 @@ export interface GameStatePayload {
   nextBillDueAt?: string | null;
   /** True when an active unresolved customer_fight or unpaid landlord bill pauses café income & orders */
   businessPaused?: boolean;
+  /** Most recent winning PvP raid against this player (for offline attack alert & Revenge) */
+  lastIncomingRaid?: IncomingPvpRaid | null;
   serverTime: string;
 }
 

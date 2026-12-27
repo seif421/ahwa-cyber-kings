@@ -32,6 +32,8 @@ export const PvpModal: React.FC = () => {
   const launchPvpRaid = useGameStore((s) => s.launchPvpRaid);
   const pushToast = useGameStore((s) => s.pushToast);
   const serverTimeOffsetMs = useGameStore((s) => s.serverTimeOffsetMs);
+  const revengeTarget = useGameStore((s) => s.revengeTarget);
+  const clearRevengeTarget = useGameStore((s) => s.clearRevengeTarget);
   useGameStore((s) => s.tickMs);
 
   const [data, setData] = useState<PvpTargetsResponse | null>(null);
@@ -60,11 +62,16 @@ export const PvpModal: React.FC = () => {
   useEffect(() => {
     if (activeModal === 'pvp') {
       void loadTargets();
+      if (revengeTarget) {
+        setActiveTarget(revengeTarget);
+        setBattleFinished(false);
+        clearRevengeTarget();
+      }
     } else {
       setActiveTarget(null);
       setBattleFinished(false);
     }
-  }, [activeModal, loadTargets]);
+  }, [activeModal, loadTargets, revengeTarget, clearRevengeTarget]);
 
   const handleResolveBattle = useCallback(
     async (payload: PvpBattleResolutionPayload): Promise<PvpRaidResponse> => {

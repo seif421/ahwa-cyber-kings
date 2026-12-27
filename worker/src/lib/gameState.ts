@@ -491,6 +491,55 @@ export async function buildGameStatePayload(
       (activeEvent && !activeEvent.resolved && activeEvent.type === 'customer_fight'),
   );
 
+  let lastIncomingRaid: GameStatePayload['lastIncomingRaid'] = null;
+  try {
+    const cutoffMs = ctx.nowMs - 48 * 3600_000;
+    const row = await env.DB.prepare(
+      `SELECT l.id AS raid_id,
+              l.attacker_id,
+              l.coins_stolen,
+              l.attacker_power,
+              l.created_at,
+              p.username AS attacker_username,
+              p.governorate AS attacker_governorate,
+              p.trophies AS attacker_trophies,
+              COALESCE((SELECT MAX(s.level) FROM stations s WHERE s.player_id = p.id AND s.type = 'cafe_hq'), 1) AS attacker_hq_level
+       FROM pvp_logs l
+       JOIN players p ON p.id = l.attacker_id
+       WHERE l.defender_id = ? AND l.won = 1 AND l.created_at >= ?
+       ORDER BY l.created_at DESC
+       LIMIT 1`,
+    )
+      .bind(ctx.playerRow.id, cutoffMs)
+      .first<{
+        raid_id: string;
+        attacker_id: string;
+        coins_stolen: number;
+        attacker_power: number;
+        created_at: number;
+        attacker_username: string;
+        attacker_governorate: string;
+        attacker_trophies: number;
+        attacker_hq_level: number;
+      }>();
+
+    if (row) {
+      lastIncomingRaid = {
+        raidId: row.raid_id,
+        attackerId: row.attacker_id,
+        attackerUsername: row.attacker_username,
+        attackerGovernorate: row.attacker_governorate as GameStatePayload['player']['governorate'],
+        attackerTrophies: Math.floor(row.attacker_trophies ?? 100),
+        attackerHqLevel: Math.max(1, Math.min(5, Math.floor(row.attacker_hq_level ?? 1))) as 1 | 2 | 3 | 4 | 5,
+        attackerPower: Math.floor(row.attacker_power ?? 100),
+        coinsLost: Math.floor(row.coins_stolen ?? 0),
+        createdAt: new Date(row.created_at).toISOString(),
+      };
+    }
+  } catch {
+    // Non-fatal: omit incoming raid banner if query fails
+  }
+
   return {
     player: mapPlayerRow(ctx.playerRow),
     stations: ctx.stations,
@@ -500,6 +549,7 @@ export async function buildGameStatePayload(
     unpaidBill: ctx.unpaidBill,
     nextBillDueAt: ctx.nextBillDueAt,
     businessPaused,
+    lastIncomingRaid,
     serverTime: new Date(ctx.nowMs).toISOString(),
   };
 }

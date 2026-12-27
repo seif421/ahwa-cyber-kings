@@ -14,10 +14,12 @@ import type {
   GemActionResponse,
   GemActionType,
   HypeBoostResponse,
+  IncomingPvpRaid,
   PlacedStation,
   PlayerProfile,
   PvpRaidRequest,
   PvpRaidResponse,
+  PvpTarget,
   ResolveEventAction,
   ServeOrderResponse,
   StationType,
@@ -76,6 +78,8 @@ interface GameStoreState {
   localFightActive: boolean;
   isCustomerFightActive: boolean;
   businessPaused: boolean;
+  lastIncomingRaid: IncomingPvpRaid | null;
+  revengeTarget: PvpTarget | null;
   tickMs: number;
 
   // Active Interactive Gameplay (Customer Orders + Rush Hour)
@@ -96,6 +100,9 @@ interface GameStoreState {
   deferredInstallPrompt: BeforeInstallPromptEvent | null;
 
   // Actions
+  dismissIncomingRaid: () => void;
+  startRevengeRaid: () => void;
+  clearRevengeTarget: () => void;
   hydrateFromAuth: (token: string, state: GameStatePayload) => void;
   applyGameState: (state: GameStatePayload) => void;
   logout: (silent?: boolean) => void;
@@ -165,6 +172,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   localFightActive: false,
   isCustomerFightActive: false,
   businessPaused: false,
+  lastIncomingRaid: null,
+  revengeTarget: null,
   tickMs: Date.now(),
 
   orderCombo: 0,
@@ -221,6 +230,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       activeEvent && activeEvent.type === 'customer_fight',
     );
 
+    let unseenIncomingRaid: IncomingPvpRaid | null = null;
+    if (state.lastIncomingRaid) {
+      try {
+        const seenId = localStorage.getItem('ahwa_seen_incoming_raid_id');
+        if (seenId !== state.lastIncomingRaid.raidId) {
+          unseenIncomingRaid = state.lastIncomingRaid;
+        }
+      } catch {
+        unseenIncomingRaid = state.lastIncomingRaid;
+      }
+    }
+
     set((prev) => {
       const stillHasSelected =
         prev.selectedStationId &&
@@ -239,10 +260,56 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         nextBillDueAt: state.nextBillDueAt ?? null,
         isCustomerFightActive: fightActive,
         businessPaused: Boolean(fightActive || unpaidBill || state.businessPaused),
+        lastIncomingRaid: unseenIncomingRaid,
         tickMs: nowMs,
         selectedStationId: stillHasSelected ? prev.selectedStationId : null,
       };
     });
+  },
+
+  dismissIncomingRaid() {
+    const raid = get().lastIncomingRaid;
+    if (raid) {
+      try {
+        localStorage.setItem('ahwa_seen_incoming_raid_id', raid.raidId);
+      } catch {
+        // ignore
+      }
+    }
+    set({ lastIncomingRaid: null });
+  },
+
+  startRevengeRaid() {
+    const raid = get().lastIncomingRaid;
+    if (!raid) return;
+    try {
+      localStorage.setItem('ahwa_seen_incoming_raid_id', raid.raidId);
+    } catch {
+      // ignore
+    }
+    const target: PvpTarget = {
+      playerId: raid.attackerId,
+      username: raid.attackerUsername,
+      governorate: raid.attackerGovernorate,
+      trophies: raid.attackerTrophies,
+      hqLevel: raid.attackerHqLevel,
+      vibe: Math.round(raid.attackerPower * 0.5),
+      esportsPower: Math.round(raid.attackerPower * 0.5),
+      totalPower: raid.attackerPower,
+      estimatedLootCoins: Math.max(10_000, raid.coinsLost),
+      vipGoldBadge: false,
+      hasShield: false,
+      stationCount: 4,
+    };
+    set({
+      lastIncomingRaid: null,
+      revengeTarget: target,
+      activeModal: 'pvp',
+    });
+  },
+
+  clearRevengeTarget() {
+    set({ revengeTarget: null });
   },
 
   logout(silent = false) {

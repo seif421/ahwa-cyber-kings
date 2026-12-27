@@ -9,6 +9,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { BottomDock } from './components/BottomDock';
 import { BuildDrawer } from './components/BuildDrawer';
 import { CharactersModal } from './components/CharactersModal';
+import { IncomingRaidBanner } from './components/IncomingRaidBanner';
 import { InstallModal } from './components/InstallModal';
 import { ProfileModal } from './components/ProfileModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
@@ -234,6 +235,7 @@ export const App: React.FC = () => {
 
           {/* HUD Overlays */}
           <TopHud />
+          <IncomingRaidBanner />
           <LiveEventBanner />
           <ActiveGameplayHud lastServedFeedback={lastServedFeedback} />
           <PlacementBanner />
