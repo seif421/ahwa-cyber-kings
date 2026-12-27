@@ -1125,6 +1125,21 @@ interface ActiveCustomerFightState {
   brawlStarted: boolean;
 }
 
+const CONVERSATION_EXCHANGES: ReadonlyArray<[string, string]> = [
+  ['واحد شاي بالنعناع يا معلم! ☕', 'عيني يا باشا.. ثواني ويكون عندك!'],
+  ['هتلاعبني فيفا ولا خايف؟ 🎮', 'يلا بينا.. هغلبك 5 صفر! 😎'],
+  ['الماتش النهاردة نار! ⚽', 'والشاشة هنا 4K يا معلم 🔥'],
+  ['الشيشة التفاحتين هنا عالمية 💨', 'طبعاً دي من إيد عبده ولعة!'],
+  ['الفنجال ده مظبوط أوي يا برنس ☕', 'أحلى قهوة في المحافظة كلها 👑'],
+  ['النت هنا صاروخ مفيش لاج 🚀', 'الراوتر الجيمنج شغال تمام!'],
+  ['تعالى دور دومينو على حسابي 🎲', 'ماشي بس من غير زعل لو خسرت 😂'],
+  ['الجو هنا رايق أوي النهاردة ✨', 'أحلى قعدة مع الصحاب والله!'],
+  ['شفت الـ PS5 الجديد؟ 🎮', 'لسه مجربه.. حاجة خيال يا صاحبي!'],
+  ['عصير المانجا هنا حكاية 🥭', 'فريش ومثلّج على الآخر!'],
+  ['هات كمان حجرين يا معلم 💨', 'حاضر يا باشا جايلك هوا!'],
+  ['البلياردو فاضي ولا عليه دور؟ 🎱', 'فاضي يلا نلعب جيم سريع!'],
+];
+
 export class CharacterManager {
   private agents = new Map<string, CharacterAgent>();
   private parentLayer: Container;
@@ -1133,6 +1148,11 @@ export class CharacterManager {
   private orderSpawnTimer = 2.2;
   private comboStreak = 0;
   private timeSinceLastServe = 999;
+
+  // Character-to-Character Egyptian Dialogue state
+  private nextConversationTimer = 4.5;
+  private pendingReply: { speakerId: string; line: string; delaySec: number } | null = null;
+  private lastConversationIdx = -1;
 
   // Customer Fight ("خناقة في القهوة! 🥊") state
   private fightState: ActiveCustomerFightState | null = null;
@@ -1629,6 +1649,47 @@ export class CharacterManager {
           } else {
             this.nextPeriodicFightTimer = 10;
           }
+        }
+      }
+      // Live Character-to-Character Egyptian Conversations (حوارات بين الشخصيات)
+      if (this.pendingReply) {
+        this.pendingReply.delaySec -= dt;
+        if (this.pendingReply.delaySec <= 0) {
+          const replier = this.agents.get(this.pendingReply.speakerId);
+          if (replier && !replier.hasActiveOrder() && !replier.isFighting()) {
+            replier.showBubble(this.pendingReply.line, 5.2, 'happy');
+          }
+          this.pendingReply = null;
+        }
+      } else {
+        this.nextConversationTimer -= dt;
+        if (this.nextConversationTimer <= 0) {
+          const talkers = Array.from(this.agents.entries()).filter(
+            ([, a]) => !a.hasActiveOrder() && !a.isFighting(),
+          );
+          if (talkers.length >= 2) {
+            const [firstId, first] = talkers[Math.floor(Math.random() * talkers.length)];
+            // Pick a nearby second character so they visually converse with each other
+            let secondId = talkers.find(([id]) => id !== firstId)![0];
+            let bestDist = Infinity;
+            for (const [candId, cand] of talkers) {
+              if (candId === firstId) continue;
+              const d = Math.hypot(cand.root.x - first.root.x, cand.root.y - first.root.y);
+              if (d < bestDist) {
+                bestDist = d;
+                secondId = candId;
+              }
+            }
+            let idx = Math.floor(Math.random() * CONVERSATION_EXCHANGES.length);
+            if (idx === this.lastConversationIdx) {
+              idx = (idx + 1) % CONVERSATION_EXCHANGES.length;
+            }
+            this.lastConversationIdx = idx;
+            const [lineA, lineB] = CONVERSATION_EXCHANGES[idx];
+            first.showBubble(lineA, 5.2, 'default');
+            this.pendingReply = { speakerId: secondId, line: lineB, delaySec: 1.7 };
+          }
+          this.nextConversationTimer = 7.5 + Math.random() * 4.0;
         }
       }
     }
