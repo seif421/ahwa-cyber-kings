@@ -286,7 +286,7 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     zone: 'ahwa',
     footprint: { w: 2, h: 1 },
     unlockHqLevel: 1,
-    maxCountByHqLevel: [2, 2, 3, 3, 4],
+    maxCountByHqLevel: [4, 5, 6, 7, 8],
     spriteKey: 'tea_bar',
     levels: [
       { level: 1, costCoins: 425_000, upgradeDurationSec: 1800, coinsPerMin: 130, vibeBonus: 18, esportsPower: 0, customerCapBonus: 2 },
@@ -305,7 +305,7 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     zone: 'ahwa',
     footprint: { w: 1, h: 1 },
     unlockHqLevel: 1,
-    maxCountByHqLevel: [1, 2, 3, 4, 5],
+    maxCountByHqLevel: [4, 5, 6, 7, 8],
     spriteKey: 'shisha_station',
     levels: [
       { level: 1, costCoins: 575_000, upgradeDurationSec: 1800, coinsPerMin: 170, vibeBonus: 28, esportsPower: 0, customerCapBonus: 2 },
@@ -324,7 +324,7 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     zone: 'ahwa',
     footprint: { w: 2, h: 2 },
     unlockHqLevel: 1,
-    maxCountByHqLevel: [2, 3, 4, 5, 6],
+    maxCountByHqLevel: [4, 5, 6, 7, 8],
     spriteKey: 'domino_table',
     levels: [
       { level: 1, costCoins: 350_000, upgradeDurationSec: 1800, coinsPerMin: 100, vibeBonus: 24, esportsPower: 4, customerCapBonus: 4 },
@@ -343,7 +343,7 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     zone: 'ahwa',
     footprint: { w: 2, h: 1 },
     unlockHqLevel: 1,
-    maxCountByHqLevel: [1, 2, 2, 3, 4],
+    maxCountByHqLevel: [4, 5, 6, 7, 8],
     spriteKey: 'match_tv',
     levels: [
       { level: 1, costCoins: 500_000, upgradeDurationSec: 1800, coinsPerMin: 180, vibeBonus: 48, esportsPower: 12, customerCapBonus: 5 },
@@ -363,7 +363,7 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     zone: 'cyber',
     footprint: { w: 2, h: 1 },
     unlockHqLevel: 1,
-    maxCountByHqLevel: [2, 3, 4, 5, 6],
+    maxCountByHqLevel: [4, 5, 6, 7, 8],
     spriteKey: 'gaming_pc',
     levels: [
       { level: 1, costCoins: 580_000, upgradeDurationSec: 1800, coinsPerMin: 220, vibeBonus: 6, esportsPower: 38, customerCapBonus: 2 },
@@ -382,7 +382,7 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     zone: 'cyber',
     footprint: { w: 2, h: 2 },
     unlockHqLevel: 1,
-    maxCountByHqLevel: [1, 2, 3, 4, 5],
+    maxCountByHqLevel: [4, 5, 6, 7, 8],
     spriteKey: 'ps5_booth',
     levels: [
       { level: 1, costCoins: 800_000, upgradeDurationSec: 1800, coinsPerMin: 270, vibeBonus: 16, esportsPower: 46, customerCapBonus: 3 },
@@ -401,7 +401,7 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     zone: 'cyber',
     footprint: { w: 1, h: 1 },
     unlockHqLevel: 2,
-    maxCountByHqLevel: [0, 1, 2, 2, 3],
+    maxCountByHqLevel: [0, 4, 5, 6, 7],
     spriteKey: 'fiber_router',
     levels: [
       { level: 1, costCoins: 640_000, upgradeDurationSec: 1800, coinsPerMin: 170, vibeBonus: 10, esportsPower: 55, customerCapBonus: 1 },
@@ -420,7 +420,7 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     zone: 'cyber',
     footprint: { w: 2, h: 1 },
     unlockHqLevel: 2,
-    maxCountByHqLevel: [0, 1, 1, 2, 2],
+    maxCountByHqLevel: [0, 4, 5, 6, 7],
     spriteKey: 'ac_generator',
     levels: [
       { level: 1, costCoins: 940_000, upgradeDurationSec: 1800, coinsPerMin: 200, vibeBonus: 30, esportsPower: 32, customerCapBonus: 2, powerCutShieldPct: 30 },
@@ -439,7 +439,7 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     zone: 'ahwa',
     footprint: { w: 1, h: 1 },
     unlockHqLevel: 1,
-    maxCountByHqLevel: [2, 3, 4, 5, 6],
+    maxCountByHqLevel: [4, 5, 6, 7, 8],
     spriteKey: 'juice_bar',
     levels: [
       { level: 1, costCoins: 400_000, upgradeDurationSec: 1800, coinsPerMin: 130, vibeBonus: 22, esportsPower: 0, customerCapBonus: 3 },
@@ -458,7 +458,7 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     zone: 'ahwa',
     footprint: { w: 2, h: 1 },
     unlockHqLevel: 1,
-    maxCountByHqLevel: [1, 2, 3, 4, 5],
+    maxCountByHqLevel: [4, 5, 6, 7, 8],
     spriteKey: 'billiard_table',
     levels: [
       { level: 1, costCoins: 475_000, upgradeDurationSec: 1800, coinsPerMin: 160, vibeBonus: 36, esportsPower: 8, customerCapBonus: 4 },
@@ -477,7 +477,7 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     zone: 'cyber',
     footprint: { w: 2, h: 1 },
     unlockHqLevel: 2,
-    maxCountByHqLevel: [0, 1, 2, 3, 4],
+    maxCountByHqLevel: [0, 4, 5, 6, 7],
     spriteKey: 'vr_pod',
     levels: [
       { level: 1, costCoins: 720_000, upgradeDurationSec: 1800, coinsPerMin: 240, vibeBonus: 20, esportsPower: 52, customerCapBonus: 2 },
@@ -496,7 +496,7 @@ export const STATIONS_CONFIG: Record<StationType, StationConfig> = {
     zone: 'cyber',
     footprint: { w: 2, h: 2 },
     unlockHqLevel: 2,
-    maxCountByHqLevel: [0, 1, 1, 2, 3],
+    maxCountByHqLevel: [0, 4, 5, 6, 7],
     spriteKey: 'streaming_booth',
     levels: [
       { level: 1, costCoins: 880_000, upgradeDurationSec: 1800, coinsPerMin: 290, vibeBonus: 35, esportsPower: 65, customerCapBonus: 3 },
